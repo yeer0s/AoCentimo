@@ -42,7 +42,7 @@
       {"n": 8, "lower_eur": 46566.0, "upper_eur": 86634.0, "taxa_normal": 0.446, "taxa_media_at_ceiling": 0.34658, "status": "CONFIRMED", "source": "Artigo 68.º n.º 1, Decreto-Lei n.º 212/2026: «De mais de 46 566 até 86 634 44,60 34,658» (column A unchanged; column B restated)"},
       {"n": 9, "lower_eur": 86634.0, "upper_eur": null, "taxa_normal": 0.48, "taxa_media_at_ceiling": null, "status": "CONFIRMED", "source": "Artigo 68.º n.º 1, Decreto-Lei n.º 212/2026: «Superior a 86 634 48,00 –» (unchanged; open bracket: the law publishes no column-B average — see oracle.BLIND_SPOTS)"}
     ],
-    "stale_text_note": "Artigo 68.º n.º 2 in the AT consolidated text still reads «quando superior a 8059 €» (Redação da Lei n.º 45-A/2024), the 2025 first ceiling. It has no effect on the result: between 8 059 and 8 342 no escalão ceiling fits inside the rendimento coletável, so the split reduces to the 12,5 % first-bracket rate either way."
+    "stale_text_note": "Artigo 68.º n.º 2 in the AT consolidated text still reads «quando superior a 8059 €» (Redação da Lei n.º 45-A/2024), the 2025 first ceiling. It has no effect on the result: between 8 059 and 8 342 no escalão ceiling fits inside the rendimento coletável, so the split reduces to the 12,2 % first-bracket rate (Decreto-Lei n.º 212/2026; 12,5 % before it) either way."
   },
   "taxa_adicional_solidariedade": {
     "bands": [
