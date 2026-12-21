@@ -24,14 +24,15 @@ multiply-back, deduction ordering, the caps) from two directions.
 HONEST LIMIT OF THIS ORACLE. For income year 2025 the taxa_media column is derived
 from the same nine marginal rates, so for 2025 this file does NOT independently
 verify the rate VALUES. Those are corroborated elsewhere and differently: the
-consolidated Artigo 68.º for income year 2026 (Lei n.º 73-A/2025) carries 12.5 /
-15.7 / 21.2 / 24.1 / 31.1 / 34.9 / 43.1 / 44.6 / 48, in which rows 1, 6, 7, 8 and 9
+consolidated Artigo 68.º for income year 2026 as first enacted (Lei n.º 73-A/2025) carried
+12.5 / 15.7 / 21.2 / 24.1 / 31.1 / 34.9 / 43.1 / 44.6 / 48, in which rows 1, 6, 7, 8 and 9
 are UNCHANGED from income year 2025 and rows 2-5 are exactly the further 0.3 p.p.
-cut that OE2026 applied to the 2025 values 16 / 21.5 / 24.4 / 31.4.
+cut that OE2026 applied to the 2025 values 16 / 21.5 / 24.4 / 31.4. (Decreto-Lei n.º
+212/2026 later lowered the 2026 rows 1-6 again, to 12.2 / 15.2 / 20.7 / 23.6 / 30.6 / 34.6.)
 
 For income year 2026 the column is stronger: taxa_media_at_ceiling in
-constants-2026.json is the statute's OWN column B, transcribed from Lei n.º
-73-A/2025, not derived from column A. column_consistency() therefore compares two
+constants-2026.json is the statute's OWN column B, transcribed from Decreto-Lei n.º
+212/2026, not derived from column A. column_consistency() therefore compares two
 columns the law publishes, and a mistyped 2026 marginal rate disagrees with a
 number nobody computed from it. The open 9th row is still a blind spot in both
 years (see BLIND_SPOTS). Do not claim this file proves more than it proves.
@@ -118,15 +119,19 @@ class TaxaMediaOracle:
     #   stored column  — the 6-dp taxa_media_at_ceiling actually in constants.json.
     #                    Checked separately (column_consistency) because a stale
     #                    column is exactly the defect that hid for a year.
-    def exact_media(self, i):
-        """Effective average rate at the ceiling of bracket i, full precision."""
+    def _tax_at_ceiling(self, i):
+        """Tax on the ceiling of bracket i, summed over the marginal rates (exact)."""
         cum = Decimal("0")
         for row in self.rows[:i + 1]:
             lower, upper = D(row["lower_eur"]), row["upper_eur"]
             if upper is None:
                 raise AssertionError("open bracket has no ceiling")
             cum += (D(upper) - lower) * D(row["taxa_normal"])
-        return cum / D(self.rows[i]["upper_eur"])
+        return cum
+
+    def exact_media(self, i):
+        """Effective average rate at the ceiling of bracket i, full precision."""
+        return self._tax_at_ceiling(i) / D(self.rows[i]["upper_eur"])
 
     def coleta(self, rc):
         rc = D(rc)
@@ -139,7 +144,14 @@ class TaxaMediaOracle:
             lower = D(row["lower_eur"])
             if i == 0:
                 return rc * D(row["taxa_normal"])
-            return lower * self.exact_media(i - 1) + (rc - lower) * D(row["taxa_normal"])
+            # lower x average, multiplied BEFORE dividing: lower is the previous
+            # ceiling, so this is exact. Dividing first (lower * exact_media) leaves a
+            # 28-digit quotient whose product can land a hair under a half cent and
+            # round the wrong way: with the Decreto-Lei n.º 212/2026 rates the tax at
+            # RC = 29 397 is exactly 5 919,405 and the divide-first form gave 5 919,40.
+            prev_ceiling = D(self.rows[i - 1]["upper_eur"])
+            avg_part = lower * self._tax_at_ceiling(i - 1) / prev_ceiling
+            return avg_part + (rc - lower) * D(row["taxa_normal"])
         raise AssertionError("bracket table does not terminate in an open row")
 
     def column_consistency(self, tol=Decimal("0.000005")):

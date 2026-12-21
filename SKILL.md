@@ -246,6 +246,15 @@ Never hand-edit an expected value to turn a test green.
 
 ## Changelog
 
+- **v1.1.3 (2026-12-19)** — **income year 2026 follows Decreto-Lei n.º 212/2026.** The
+  decree (4 Nov, under Lei n.º 64-B/2026) lowered Artigo 68.º escalões 1-6 to 12,2 /
+  15,2 / 20,7 / 23,6 / 30,6 / 34,6 % and restated column B for rows 1-8; its preamble
+  applies it to 2026 income from 1 January. `irs68.md` re-captured, `brackets_2026` and
+  its quotes updated, five 2026 golden cases re-derived by hand (case 23 unchanged at
+  250,00). Every gate stayed green on the old table for six weeks, because the referent
+  was the stale capture: the weekly refresh sweep, not the gate, found it. Also fixed:
+  `oracle.coleta()` divided before multiplying, so at RC = 29 397, where the exact tax is
+  5 919,405, it rounded to 5 919,40 against the engine's correct 5 919,41.
 - **v1.1.2 (2026-09-29)** — **four findings from a cross-model (Codex) review of
   v1.1.0/v1.1.1.** No golden expected value changed; this release is warnings, docs
   and a guard.
