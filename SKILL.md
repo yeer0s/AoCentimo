@@ -246,6 +246,13 @@ Never hand-edit an expected value to turn a test green.
 
 ## Changelog
 
+- **v1.1.4 (2026-12-21)** — **three Artigo 78.º-F rows of the deduction matrix corrected
+  against the statute.** Veterinary medicines are 35 % of the IVA inside the shared 250 €
+  household limit (n.º 6), not 35 % of the price with a limit of their own under Artigo
+  78.º-C. Public transport passes and tickets are 100 % of the IVA (n.º 3); the rate was
+  UNKNOWN. The cultural sectors (n.º 1 g) to l), Lei n.º 73-A/2025) start with 2026 income,
+  not 2025. The deduction scanner reads these rates for its cap warning, so two planted
+  cases now cover them. The IRS estimator does not compute this deduction and is unchanged.
 - **v1.1.3 (2026-12-19)** — **income year 2026 follows Decreto-Lei n.º 212/2026.** The
   decree (4 Nov, under Lei n.º 64-B/2026) lowered Artigo 68.º escalões 1-6 to 12,2 /
   15,2 / 20,7 / 23,6 / 30,6 / 34,6 % and restated column B for rows 1-8; its preamble
