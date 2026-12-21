@@ -156,12 +156,12 @@ All figures below are for **income year 2025** (expenses incurred Jan-Dec 2025, 
 - What counts: everyday household consumption invoices where no other category applies (supermarkets, general retail) as long as an NIF was given at purchase.
 - Common rejection: an invoice that actually belongs to a more specific category (health, education) sitting in "general expenses" - AT auto-classifies most of this from e-Fatura sector codes, but manually-entered receipts can land in the wrong bucket.
 - e-Fatura mechanics: almost entirely automatic if the NIF was given; nothing to register manually in normal cases.
-- **[field lesson]** Vet/pet-related invoices are a recurring miscategorization trap: general-market guidance explicitly warns readers to check that "despesas veterinarias dedutiveis" have not been "erradamente" englobadas into "Despesas Gerais e Familiares" - the pet-vet sub-rule under category 2 (health) has its own 250 EUR sub-cap and a 35% rate for prescribed medication, and it is silently absorbed into the general-expenses bucket if the sector code doesn't route it correctly. Treat any pet-related line item in the general-expenses total as a category-2 candidate to re-check, not a settled classification. (acp.pt "Deduzir despesas de veterinario no IRS"; doutorfinancas.pt "IRS e os animais")
+- **[field lesson]** Vet/pet-related invoices are a recurring miscategorization trap: general-market guidance explicitly warns readers to check that "despesas veterinarias dedutiveis" have not been "erradamente" englobadas into "Despesas Gerais e Familiares" - veterinary spend belongs to category 7 (art. 78-F: 15% of the IVA on services, 35% of the IVA on medicines, inside the shared 250 EUR household cap), and it is silently absorbed into the general-expenses bucket if the sector code doesn't route it correctly. Treat any pet-related line item in the general-expenses total as a category-7 candidate to re-check, not a settled classification. (CIRS art. 78-F n.o 1 e) and n.o 6; doutorfinancas.pt "IRS e os animais")
 
 ### 2. Saude (health) - CIRS art. 78-C
 - Rate: 15% of eligible spend per household.
 - Cap: EUR 1,000 (household-level, not per member, unless the household has more members driving a higher combined spend within that single cap - confirm against the current AT guidance page, this is a frequent point of confusion).
-- What counts: consultations, exams, medication, health insurance premiums (the health-insurance premium share, not the whole policy if it bundles other cover), dental, optical, and pet-vet expenses under a related sub-rule.
+- What counts: consultations, exams, medication, health insurance premiums (the health-insurance premium share, not the whole policy if it bundles other cover), dental and optical. Veterinary expenses are not health expenses: see category 7.
 - 23% IVA health items (most medical devices/services) need a doctor's prescription (receita medica) associated with the invoice in e-Fatura, or they won't auto-qualify - a common source of "missing" health deductions in Feb validation.
 - e-Fatura mechanics: mostly automatic via the "Saude" sector; prescription linkage step is manual and is the boundary case to check first.
 - **[field lesson]** The failure mode here is not "the deduction disappears" - it is worse: an unassociated prescription-required invoice does not stay parked as an unclassified health expense, it gets folded into "Despesas Gerais e Familiares" once the window closes (multiple sources describe the mechanism as "no dia 16 de fevereiro, todas as despesas pendentes passam para a categoria de Despesas Gerais Familiares"). That silently converts a 15%/1,000 EUR-cap health deduction into a 35%/250 EUR-cap general expense - a real-money downgrade the user will not notice unless the capture table flags it explicitly. Always check the health total against what the user expected before the 16 Feb-ish internal AT cutoff, not just the final 2 March deadline. (montepio.org "Despesas de saude: Como associar uma receita medica no e-fatura?"; e-konomista.pt "E-fatura: como associar a receita a fatura de saude")
@@ -198,10 +198,11 @@ All figures below are for **income year 2025** (expenses incurred Jan-Dec 2025, 
   - Restaurants, cafes, hotels/alojamento local: 15% of IVA
   - Hairdressers, barbershops, beauty institutes: 15%
   - Vehicle and motorcycle repair (revisions, tyres, mechanics): 15%
-  - Veterinary services (consultations, surgery, prescribed medication): 15%
+  - Veterinary services (consultations, surgery): 15%
+  - Veterinary medicines: 35% of IVA (art. 78-F n.o 6)
   - Gyms and sports classes (ginasios, mensalidades): 30%
-  - Passes de transportes publicos (public transport passes): typically included at a favourable rate - confirm current rate on the AT page each season, this is one of the categories that has moved rates between years
-  - New for income year 2025/2026 filings: cultural spend (museums, monuments, concerts, theatre, books) at 15% - this is a recent addition; confirm it is live for the exact income year in scope before promising it to the user.
+  - Passes mensais e bilhetes de transportes publicos (public transport passes and tickets): 100% of IVA (art. 78-F n.o 3)
+  - Income year 2026 onward (filed 2027), not 2025: cultural spend (books from specialised bookshops, theatre, concerts, libraries, museums, monuments) at 15%, added by Lei n.o 73-A/2025, in force 1 January 2026.
 - Mechanics: purely NIF-driven - if the NIF was given at the point of sale, e-Fatura auto-assigns the sector; nothing to register manually in the normal case. The most common loss here is simply forgetting to give the NIF at low-friction purchases (coffee, haircut).
 
 ### 8. PPR (Planos Poupanca Reforma) contributions - CIRS art. 21 / EBF

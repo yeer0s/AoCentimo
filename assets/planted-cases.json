@@ -98,6 +98,27 @@
         { "matrix_id": "iva-restauracao", "claimed_category": "Restauracao e alojamento", "spend": 0, "iva_borne": 400, "status": "validated", "prescription_linked": true, "at_communication": true, "child_id": null, "is_propina": false, "nif_owner": "member_A" }
       ],
       "expected_findings": ["CAP_EXCEEDANCE"]
+    },
+    {
+      "case_id": "iva-78f-vet-medicines-and-transport-share-cap",
+      "description": "Veterinary medicines (35% of 400 EUR IVA = 140) and public transport (100% of 150 EUR IVA = 150) are each under 250 EUR but together exceed the shared art. 78-F household cap.",
+      "run_date": "2026-02-21",
+      "household": { "type": "standard", "members": [ { "id": "member_A", "role": "parent", "in_agregado": true } ] },
+      "expenses": [
+        { "matrix_id": "saude-pet-vet-medication", "claimed_category": "Veterinarios", "spend": 0, "iva_borne": 400, "status": "validated", "prescription_linked": true, "at_communication": true, "child_id": null, "is_propina": false, "nif_owner": "member_A" },
+        { "matrix_id": "iva-transportes-publicos", "claimed_category": "Passes de transportes publicos", "spend": 0, "iva_borne": 150, "status": "validated", "prescription_linked": true, "at_communication": true, "child_id": null, "is_propina": false, "nif_owner": "member_A" }
+      ],
+      "expected_findings": ["CAP_EXCEEDANCE"]
+    },
+    {
+      "case_id": "vet-medicines-rate-is-on-iva-not-price",
+      "description": "Veterinary medicines costing 1000 EUR with 60 EUR of IVA: the credit is 35% of the IVA (21 EUR), not 35% of the price (350 EUR), so no cap is exceeded.",
+      "run_date": "2026-02-21",
+      "household": { "type": "standard", "members": [ { "id": "member_A", "role": "parent", "in_agregado": true } ] },
+      "expenses": [
+        { "matrix_id": "saude-pet-vet-medication", "claimed_category": "Veterinarios", "spend": 1000, "iva_borne": 60, "status": "validated", "prescription_linked": true, "at_communication": true, "child_id": null, "is_propina": false, "nif_owner": "member_A" }
+      ],
+      "expected_findings": []
     }
   ]
 }

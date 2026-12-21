@@ -69,20 +69,20 @@
       "doutrina": [
         "11511"
       ],
-      "category": "Saude - medicamentos veterinarios prescritos (sub-regra)",
-      "legal_basis": "CIRS art. 78-C",
-      "rate": "35%",
+      "category": "IVA por exigencia de fatura - medicamentos de uso veterinario",
+      "legal_basis": "CIRS art. 78-F n.o 6",
+      "rate": "35% of IVA",
       "cap": {
         "value": 250,
         "unit": "EUR/year",
-        "scope": "per-household"
+        "scope": "per-household (shared across all 78-F sectors)"
       },
       "income_year": "2025 (filed 2026)",
-      "efatura_category": "Saude",
-      "boundary_conditions": "Prescribed veterinary medication sub-rule. Frequently and silently absorbed into Despesas Gerais Familiares when the sector code does not route it to health. Distinct from the veterinary-services IVA-exigencia-de-fatura row. Verify the exact rate/cap against current AT guidance, sources describe this sub-rule inconsistently.",
+      "efatura_category": "Veterinarios",
+      "boundary_conditions": "35% of the IVA borne on veterinary medicines, not 35% of the price (art. 78-F n.o 6, wording of Lei n.o 12/2022). No cap of its own: it counts toward the single 250 EUR/household art. 78-F cap shared with all other sectors. It is not an art. 78-C health expense. Distinct from the 15% veterinary-services row. An invoice left in Despesas Gerais Familiares is worth re-checking.",
       "manual_registration_needed": true,
-      "citation": "https://www.acp.pt/servicos/pets/o-que-deve-saber/deduzir-despesas-de-veterinario-no-irs",
-      "as_of": "2026-07-10"
+      "citation": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78f.aspx",
+      "as_of": "2026-12-21"
     },
     {
       "id": "educacao-base",
@@ -339,7 +339,7 @@
       },
       "income_year": "2025 (filed 2026)",
       "efatura_category": "Veterinarios",
-      "boundary_conditions": "15% of IVA on veterinary services (consultations, surgery, prescribed medication). Distinct from the art. 78-C prescribed-veterinary-medication health sub-rule. Shares the single 250 EUR/household art. 78-F cap.",
+      "boundary_conditions": "15% of IVA on veterinary services (consultations, surgery). Veterinary medicines are not at 15%: they have their own row at 35% of IVA (art. 78-F n.o 6). Shares the single 250 EUR/household art. 78-F cap.",
       "manual_registration_needed": false,
       "citation": "https://www.doutorfinancas.pt/vida-e-familia/irs-e-os-animais-as-despesas-que-podem-ser-incluidas-e-os-beneficios-fiscais/",
       "as_of": "2026-07-10"
@@ -366,9 +366,9 @@
       "doutrina": [
         "3587/2017"
       ],
-      "category": "IVA por exigencia de fatura - passes de transportes publicos",
+      "category": "IVA por exigencia de fatura - passes e bilhetes de transportes publicos",
       "legal_basis": "CIRS art. 78-F",
-      "rate": "UNKNOWN",
+      "rate": "100% of IVA",
       "cap": {
         "value": 250,
         "unit": "EUR/year",
@@ -376,10 +376,10 @@
       },
       "income_year": "2025 (filed 2026)",
       "efatura_category": "Passes de transportes publicos",
-      "boundary_conditions": "Public transport passes are one of the sectors that has moved rates between years; the exact income-year-2025 percentage is not confirmed in the research corpus, so the rate is recorded as UNKNOWN rather than guessed. The 250 EUR/household art. 78-F shared cap still applies. Confirm the current rate on the AT page each season.",
+      "boundary_conditions": "100% of the IVA borne on monthly passes or tickets for collective public transport, issued by operators with CAE class 49310, 49391, 49392, 50102 or 50300 (art. 78-F n.o 3, wording of Lei n.o 24-D/2022). Shares the single 250 EUR/household art. 78-F cap. Ruling 3587/2017, which excluded individual tickets, predates this wording: the current text names tickets (bilhetes) as well as monthly passes.",
       "manual_registration_needed": false,
       "citation": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78f.aspx",
-      "as_of": "2026-07-10"
+      "as_of": "2026-12-21"
     },
     {
       "id": "iva-cultural",
@@ -391,12 +391,12 @@
         "unit": "EUR/year",
         "scope": "per-household (shared across all 78-F sectors)"
       },
-      "income_year": "2025 (filed 2026)",
+      "income_year": "2026 (OE2026, filed 2027)",
       "efatura_category": "Cultura (museus, monumentos, espetaculos, livros)",
-      "boundary_conditions": "Recent addition covering museums, monuments, concerts, theatre and books at 15% of IVA. Confirm it is live for the exact income year in scope before promising it to the user. Shares the single 250 EUR/household art. 78-F cap.",
+      "boundary_conditions": "15% of IVA on specialised bookshops, theatre/music/dance and other arts, performance venues, libraries and archives, museums, and historic sites and monuments (art. 78-F n.o 1 g) to l), added by Lei n.o 73-A/2025, in force 1 January 2026). Income year 2026 onward: do NOT apply it to a 2025-income return. Shares the single 250 EUR/household art. 78-F cap.",
       "manual_registration_needed": false,
       "citation": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78f.aspx",
-      "as_of": "2026-07-10"
+      "as_of": "2026-12-21"
     },
     {
       "id": "ppr-under35",
