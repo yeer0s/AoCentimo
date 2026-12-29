@@ -440,7 +440,7 @@ This skill is fully operable with zero network access — an explicit design con
 | Status | Scope |
 |---|---|
 | **SUPPORTED** | Categoria A; Categoria B simplified regime (0.75 services coefficient); single / joint / separate filing (separate = two individual assessments, summed); IRS Jovem (all regime versions 2022-2026); PPR scenarios; deducoes a coleta with per-category and global caps; retro passes over 2022-2024 with correction-instrument routing |
-| **PARTIAL** (documented approximations, each with direction of error) | Solidarity surtax not modeled; IRS Jovem exemption-with-progression not modeled; Categoria B 15% justified-expenses rule not modeled; rent-cap taper not modeled; withholding tables not simulated |
+| **PARTIAL** (documented approximations, each with direction of error) | IRS Jovem exemption-with-progression not modeled; Categoria B 15% justified-expenses rule not modeled; rent-cap taper not modeled; withholding tables not simulated |
 | **UNSUPPORTED → STOP + route to OCC** | Categoria G capital-gains computation; Anexo J treaty math; englobamento elections on capital income; organized accounting; any income year outside 2022-2026 (the engine refuses rather than extrapolates) |
 
 The engine hard-refuses out-of-scope inputs (UNKNOWN-guard) — it never extrapolates a
@@ -505,7 +505,7 @@ mechanisms enforce this:
 ## Limitations & maintenance
 
 - **Fiscal rules change annually.** Bracket boundaries, rates, deduction caps, PPR limits, and the IAS (which drives the IRS Jovem ceiling) are set by each Orçamento do Estado and can also change mid-cycle by separate law. This skill's Domain playbook is dated 2026-07-10 against the 2025-income-year rules; re-verify every figure before relying on it for a filing more than a few months old.
-- **Does not compute:** organized-accounting (contabilidade organizada) category B, mais-valias on property sales, foreign income double-taxation treaty relief, non-habitual resident (RNH) or the newer IFICI incentivized-professional regime, or the adicional de solidariedade for very high incomes — these are structurally more complex and higher-stakes; route to an OCC.
+- **Does not compute:** organized-accounting (contabilidade organizada) category B, mais-valias on property sales, foreign income double-taxation treaty relief, non-habitual resident (RNH) or the newer IFICI incentivized-professional regime — these are structurally more complex and higher-stakes; route to an OCC.
 - **Does not file anything.** Output is a draft estimate and explanation, not a submitted Modelo 3.
 - **Does not connect to Portal das Finanças** and never will — this is the structural design choice, not a missing feature.
 - **Bracket/deduction figures embedded in this file are a snapshot** and are deliberately left partially unquantified (see 2025 bracket boundary note above) specifically so the assistant re-verifies live rather than trusting stale memorized numbers.

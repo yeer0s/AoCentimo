@@ -254,6 +254,8 @@ Never hand-edit an expected value to turn a test green.
   every given value is 0 or none is given, when they add up to it to the cent, or when they
   add up to less and at least one taxpayer has no value. It is refused when the given values
   add up to more, or when every taxpayer has a value and their non-zero sum differs from it.
+  In `joint` filing without a `retention_total`, when one taxpayer has a value and the other
+  none, nothing is credited for the other and the result carries a `retencao_nao_indicada` flag.
 - The 2022-2024 sets do not carry a mínimo de existência reference; those years flag
   rather than compute it. (They do carry the Artigo 68.º-A solidariedade bands, and the
   engine applies them.)
