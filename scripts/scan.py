@@ -47,13 +47,14 @@ CATEGORY_PATTERNS = [
 # category above starts.
 _MONTH = "jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez"
 JOINED_PATTERNS = [
-    (r"(?<!con)vencimento|recibos?venc|salario|payslip|folhapagamento", "payslip"),
+    (r"(?<!con)vencimento|recibos?venc|salario|payslip|folhapagamento|folhas?salaria(?:l|is)", "payslip"),
     (r"recibos?verdes?|\batos?isolados?", "recibos verdes"),
     (r"\befatura(?!cao)|consultas?faturas?", "e-Fatura"),
     (r"(?:recibos?|contratos?|faturas?|comprovativos?|pagamentos?|transferencias?)(?:d[ae])?rendas?"
      r"|\brendas?(?:d[ae])?(?:casa|habitacao|apartamento|mensal|" + _MONTH + r")"
      r"|arrendamento|landlord", "rent"),
-    (r"farmacia|clinica|hospital(?!i[dt])|medic[oa]s?\b|medicament|medicina|medicacao|saude", "health"),
+    (r"farmacia|clinica|hospital(?!i[dt])|medic[oa]s?\b|medic[oa]s?dentista|medicament|medicina"
+     r"|medicacao|saude", "health"),
     (r"propina|(?<!d)escola|universidade|colegio|creche|explicador|explicacoes", "education"),
     (r"\bppr|ppr\b", "PPR"),
     (r"donativo|mecenato|donation", "donation"),

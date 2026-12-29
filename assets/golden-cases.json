@@ -387,7 +387,7 @@
     },
     {
       "id": "hi_earner_flat_cap_14",
-      "label": "High earner RC > 80000: global cap flat 1000; solidarity surtax NOT modeled",
+      "label": "High earner RC > 80000: global cap flat 1000; solidarity surtax modeled",
       "filing_status": "single",
       "taxpayers": [
         {

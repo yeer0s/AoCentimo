@@ -851,6 +851,10 @@ def validate_dossier_tools():
         ("folhaferias.pdf", "payslip"), ("folhajaneiro.pdf", "payslip"),
         ("medicodefamilia.pdf", "health"), ("premiovida.pdf", "insurance"),
         ("medicamentosjaneiro.pdf", "health"),
+        ("folhasalarial.pdf", "payslip"), ("folhasalarial202501.pdf", "payslip"),
+        ("folhassalariais.pdf", "payslip"), ("folhadesalarios.pdf", "payslip"),
+        ("medicosdentistas.pdf", "health"), ("medicodentista.pdf", "health"),
+        ("medicadentista.pdf", "health"),
         # Alimony by its other name; "pensao" alone stays ambiguous.
         ("pensao_alimenticia.pdf", "alimony"), ("pensao.pdf", "unclassified"),
         # ... and words that only contain a key.
@@ -864,6 +868,9 @@ def validate_dossier_tools():
         ("rendabilidade.pdf", "unclassified"), ("refatura.pdf", "unclassified"),
         ("medicao.pdf", "unclassified"), ("descolagem.pdf", "unclassified"),
         ("declaracaoirs.pdf", "unclassified"), ("convencimento.pdf", "unclassified"),
+        ("folhadecalculo.pdf", "unclassified"), ("folhasoltas.pdf", "unclassified"),
+        ("tabelasalarial.pdf", "unclassified"), ("assalariado.pdf", "unclassified"),
+        ("medicoes.pdf", "unclassified"), ("acidente.pdf", "unclassified"),
     ):
         expect(scan.classify(name).startswith(want),
                "scan: %s filed as %s" % (name, scan.classify(name)))
