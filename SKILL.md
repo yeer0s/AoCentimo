@@ -255,7 +255,8 @@ Never hand-edit an expected value to turn a test green.
   add up to less and at least one taxpayer has no value. It is refused when the given values
   add up to more, or when every taxpayer has a value and their non-zero sum differs from it.
   In `joint` filing without a `retention_total`, when one taxpayer has a value and the other
-  none, nothing is credited for the other and the result carries a `retencao_nao_indicada` flag.
+  none, nothing is credited for the other and the result carries a `retencao_nao_indicada` flag,
+  unless the other has no income.
 - The 2022-2024 sets do not carry a mínimo de existência reference; those years flag
   rather than compute it. (They do carry the Artigo 68.º-A solidariedade bands, and the
   engine applies them.)
@@ -283,6 +284,8 @@ Never hand-edit an expected value to turn a test green.
     Income year 2022 uses its own two n.º 3 amounts.
   - **More flags**: categoria B 15 % rule, IRS Jovem rate determination, the n.º 8 majoração
     in 2022-2024, a withholding not given, expenses treated as the taxpayer's own.
+  - **A taxpayer with no income** (every income category 0) is no longer flagged
+    `retencao_nao_indicada`.
   - **Dossier and scan.** `dossier.py --check` wants a gate line that counts passed checks,
     and refuses a failed, zero or incomplete one. `scan.py` matches whole words plus a list
     of common joined names; a document that says only "pensão" is no longer filed as
