@@ -37,5 +37,5 @@
 
 <rect x="660" y="382" width="290" height="62" rx="12" fill="#fff8e8" stroke="#e0b64a" stroke-width="2"/>
 <text x="805" y="406" text-anchor="middle" font-size="15" font-weight="700" fill="#8a6410" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace">offline_audit.py</text>
-<text x="805" y="427" text-anchor="middle" font-size="13" font-weight="400" fill="#8a6410" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">AST proof: nothing can transmit</text>
+<text x="805" y="427" text-anchor="middle" font-size="13" font-weight="400" fill="#8a6410" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">static check of imports and calls</text>
 </svg>

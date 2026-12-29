@@ -262,7 +262,7 @@ and empties `pending`. The user can say "restart intake" to reset the file.
 - Housing rent (arrendamento): 15% of rent paid, cap €700 (household-wide, income year 2025).
 - Housing mortgage interest: 15% of interest, cap €296 — **only for contracts signed on or before 31 December 2011**; this is the single most common user misunderstanding to check for.
 - PPR contributions: 20% deductible, age-tiered caps — €400 under 35, €350 age 35–50, €300 over 50 (up to 70).
-- Global cap on combined deductions (health+education+housing+alimony+PPR/benefits) for joint filers: uncapped below €8,059 rendimento coletável; a progressive formula between €8,059–€83,696; flat €1,000 cap above €83,696 (income year 2025 — OE2026 re-anchors the formula for income year 2026; verify next season).
+- Global cap on combined deductions (health+education+housing+alimony+PPR/benefits) for joint filers: uncapped below €8,059 rendimento coletável; a progressive formula between €8,059–€80,000; flat €1,000 cap above €80,000 (income year 2025 — OE2026 re-anchors the formula for income year 2026; verify next season).
 - These figures apply to income year 2025. Do not carry them forward to a future income year without re-searching — the deduction basket, coefficients, and IAS-linked figures are revised most years.
 
 **IRS Jovem (income year 2025, filed 2026):**

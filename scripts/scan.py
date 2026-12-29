@@ -11,7 +11,7 @@ Writes only the two inventory files, and only into the --out folder the user des
 no environment access. The inventory lists real filenames (the user's own data, destined
 for their own dossier); the skill's no-PII rule governs MEMORY.md, not this deliverable.
 """
-import argparse, datetime, hashlib, json, os, sys
+import argparse, datetime, hashlib, json, os, re, sys, unicodedata
 
 EXT_CLASS = {
     ".pdf": "pdf", ".jpg": "image", ".jpeg": "image", ".png": "image", ".heic": "image",
@@ -19,31 +19,72 @@ EXT_CLASS = {
     ".txt": "text", ".md": "text", ".eml": "email", ".msg": "email",
 }
 
-# filename heuristics -> suggested dossier category (PT document-naming reality)
+# filename heuristics -> suggested dossier category (PT document-naming reality). Keys are
+# regexes matched on WHOLE words of the split, lowercase, accent-free name (see classify).
 CATEGORY_PATTERNS = [
-    (("vencimento", "recibo_venc", "salario", "payslip", "folha"), "payslip (Anexo A support)"),
-    (("recibo-verde", "recibos_verdes", "rv-", "ato-isolado"), "recibos verdes (Anexo B support)"),
-    (("e-fatura", "efatura", "consulta_faturas"), "e-Fatura export"),
-    (("renda", "arrendamento", "recibo_renda", "landlord"), "rent (78-E support)"),
-    (("farmacia", "clinica", "hospital", "medic", "saude", "receita"), "health (78-C support)"),
-    (("propina", "escola", "universidade", "colegio", "creche", "explica"), "education (78-D support)"),
+    (("vencimentos?", "recibos? venc", "salarios?", "payslips?", "folha", "folhaferias", "folhajaneiro"),"payslip (Anexo A support)"),
+    (("recibos? verdes?", "rv", "atos? isolados?"), "recibos verdes (Anexo B support)"),
+    (("efaturas?", "consulta faturas"), "e-Fatura export"),
+    (("rendas?", "arrendamentos?", "arrendatario", "landlord"), "rent (78-E support)"),
+    (("farmacias?", "clinicas?", "hospital(?:ar)?", "hospitais", "medic(?:[oa]s?|al|acao|amentos?|ina)",
+      "medicodefamilia", "saude", "receitas?", "receitaeletronica"), "health (78-C support)"),
+    (("propinas?", "escolas?", "escolar(?:es)?", "universidades?", "colegios?", "creches?",
+      "explica(?:cao|coes|dor|dora)"), "education (78-D support)"),
     (("ppr",), "PPR statement"),
-    (("donativo", "mecenato", "donation"), "donation receipt"),
-    (("juros", "irs_bancario", "declaracao_fiscal", "extrato_anual", "annual_statement"), "bank/broker annual statement"),
-    (("extrato", "statement", "movimentos"), "bank statement / movements"),
-    (("modelo3", "modelo_3", "irs_20"), "prior Modelo 3 / IRS document"),
-    (("lar", "apoio_domiciliario"), "nursing home (art. 84 support)"),
-    (("pensao", "alimentos"), "alimony (83-A support)"),
-    (("seguro", "apolice", "premio"), "insurance (annual-bill / possible deduction)"),
+    (("donativos?", "mecenato", "donations?"), "donation receipt"),
+    (("juros", "irs bancario", "declaracao fiscal", "extrato anual", "annual statement"), "bank/broker annual statement"),
+    (("extratos?", "statements?", "movimentos"), "bank statement / movements"),
+    (("modelo 3", r"irs 20\d+"), "prior Modelo 3 / IRS document"),
+    (("lar", "lares", "larsantamaria", "apoio domiciliario"), "nursing home (art. 84 support)"),
+    # "pensao" alone is ambiguous (a pension is income): alimony needs "alimentos" or "alimenticia"
+    (("alimentos", "pensao alimenticia", "pensoes alimenticias"), "alimony (83-A support)"),
+    (("seguros?", "seguradoras?", "apolices?", "premios?", "premioanual", "premiovida"), "insurance (annual-bill / possible deduction)"),
+]
+
+# Names written without separators (recibovencimento202501.pdf), tried only when no whole
+# word matched. Searched INSIDE words, so each key is one that ordinary words do not contain:
+# no bare renda (merenda), lar (escolar, dolar) or medic (medicao). Second field: how the
+# category above starts.
+_MONTH = "jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez"
+JOINED_PATTERNS = [
+    (r"(?<!con)vencimento|recibos?venc|salario|payslip|folhapagamento", "payslip"),
+    (r"recibos?verdes?|\batos?isolados?", "recibos verdes"),
+    (r"\befatura(?!cao)|consultas?faturas?", "e-Fatura"),
+    (r"(?:recibos?|contratos?|faturas?|comprovativos?|pagamentos?|transferencias?)(?:d[ae])?rendas?"
+     r"|\brendas?(?:d[ae])?(?:casa|habitacao|apartamento|mensal|" + _MONTH + r")"
+     r"|arrendamento|landlord", "rent"),
+    (r"farmacia|clinica|hospital(?!i[dt])|medic[oa]s?\b|medicament|medicina|medicacao|saude", "health"),
+    (r"propina|(?<!d)escola|universidade|colegio|creche|explicador|explicacoes", "education"),
+    (r"\bppr|ppr\b", "PPR"),
+    (r"donativo|mecenato|donation", "donation"),
+    (r"(?<!per)juros|irsbancario|declaracaofiscal|extratoanual|annualstatement", "bank/broker"),
+    (r"extrato|(?:bank|account|card)statement|movimentos", "bank statement"),
+    (r"modelo 3\b|(?:declaracao|comprovativo|entrega|liquidacao)(?:d[ae])?irs 20\d+", "prior Modelo 3"),
+    (r"\blar(?:es)?(?:de|da)?(?:idosos?|residencial)|(?:mensalidade|recibos?|faturas?)lar(?:es)?\b"
+     r"|apoiodomiciliario", "nursing home"),
+    (r"pens(?:ao|oes)(?:d[ae])?alimentos", "alimony"),
+    (r"(?<!in)seguro(?!social)|seguradora|apolice", "insurance"),
 ]
 
 def classify(name):
-    low = name.lower().replace(" ", "_")
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    plain = re.sub(r"(?i)(?<![a-z])e-?fatura", "efatura", plain)
+    # split at separators, digits and camelCase: ReciboRenda2025 -> recibo renda 2025
+    words = " ".join(re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", plain)).lower()
     for keys, cat in CATEGORY_PATTERNS:
-        for k in keys:
-            if k in low:
-                return cat
+        if re.search(r"\b(?:%s)\b" % "|".join(keys), words):
+            return cat
+    for joined, start in JOINED_PATTERNS:
+        if re.search(joined, words):
+            return next(cat for _, cat in CATEGORY_PATTERNS if cat.startswith(start))
     return "unclassified (assistant to review)"
+
+def modified_date(path):
+    """ISO date of the file's mtime; "unknown" when the stored time is not a valid date."""
+    try:
+        return datetime.date.fromtimestamp(os.path.getmtime(path)).isoformat()
+    except (OSError, OverflowError, ValueError):
+        return "unknown"
 
 def scan(folder):
     rows, errors = [], []
@@ -62,7 +103,7 @@ def scan(folder):
                     "file": rel.replace(os.sep, "/"),
                     "sha256_16": h.hexdigest()[:16],
                     "size": size,
-                    "modified": datetime.date.fromtimestamp(os.path.getmtime(p)).isoformat(),
+                    "modified": modified_date(p),
                     "type": EXT_CLASS.get(os.path.splitext(f)[1].lower(), "other"),
                     "suggested_category": classify(f),
                     "flags": (["zero-byte"] if size == 0 else []),
@@ -128,4 +169,5 @@ def main():
         print(md)
     sys.exit(0)
 
-main()
+if __name__ == "__main__":
+    main()

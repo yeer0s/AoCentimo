@@ -62,8 +62,10 @@ ages, your rent, your health expenses — and it ships all of it to somebody els
   disabled at runtime** — if anything tried to phone home, the build would crash.
 - **The law travels with the code.** Seventeen CIRS articles in `assets/law/`, each with a
   SHA-256 the suite re-verifies. Pull the ethernet cable; it still computes.
-- **Runs on a local model.** Ollama, llama.cpp, LM Studio, an air-gapped box. Your NIF,
-  your salary and your medical spending never leave the machine.
+- **Runs on a local model.** Ollama, llama.cpp, LM Studio, an air-gapped box. The shipped
+  scripts never send your NIF, your salary or your medical spending off the machine. That
+  covers the scripts, not the agent that runs them: with a cloud model, what you type and
+  what the agent reads goes to that model's provider.
 - **Structural, not promised.** A privacy policy is a company's intention; this is an
   architecture with no import- or call-level path to a network. Stated precisely: the
   audit is a *static check, not a sandbox* — it catches the accidental and the obvious,

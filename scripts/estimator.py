@@ -29,10 +29,13 @@ Modes
 
   python scripts/estimator.py <candidate.json>
       Score a user-produced output against the estimator (measurement mode).
-      Exit 0 on successful scoring.
+      Exit 0 on successful scoring; exit 1 if any case was refused (ERROR line).
 """
 
 import argparse
+import contextlib
+import io
+import itertools
 import json
 import sys
 from decimal import Decimal, ROUND_HALF_UP, getcontext
@@ -108,6 +111,72 @@ def _require_known(value, year, field):
             "Income year %s field '%s' is UNKNOWN (unconfirmed this build); "
             "computation refused rather than guessed." % (year, field))
     return value
+
+
+# Input contract: a key this engine does not read, or a null where a value is expected,
+# is REFUSED by name. Dropping it silently would return a confident 0.00.
+_CASE_META_KEYS = frozenset((   # corpus metadata, and the claim of a scored candidate
+    "id", "label", "expected", "derivation", "derivation_check", "workings",
+    "workings_historical", "law_version", "coleta_liquida", "apuramento", "outcome"))
+_CASE_KEYS = _CASE_META_KEYS | frozenset((
+    "income_year", "filing_status", "taxpayers", "deductions", "retention_total"))
+_TAXPAYER_KEYS = frozenset((
+    "cat_a_gross", "cat_b_gross", "cat_b_coefficient", "ss_contributions",
+    "irs_jovem", "min_existencia_eligible", "deductions", "retention"))
+_JOVEM_KEYS = frozenset(("eligible", "category", "year"))
+_DEDUCTION_KEYS = frozenset((
+    "health_expenses", "education_expenses", "rent_paid", "ppr_contribution",
+    "ppr_age_band", "general_family_expenses", "monoparental", "dependents",
+    "dependents_detail", "ascendants", "dependentes_meia_parte"))
+_DEPENDANT_KEYS = frozenset(("age", "shared_residence", "in_two_declarations"))
+# Keys where null already means "not given" and is handled as such.
+_NULL_MEANS_ABSENT = frozenset((
+    "deductions", "retention", "retention_total", "irs_jovem", "dependents_detail", "age"))
+
+# Anything else ("married", a typo) is refused: being married does not say which regime
+# applies (separate unless joint is elected - CIRS, artigos 13, n. 2, e 59; AT portal
+# irs13.aspx / irs59.aspx, read 2026-12-29).
+_FILING_ALIASES = {"conjunta": "joint", "separada": "separate"}
+_FILING_STATUSES = ("single", "joint", "separate")
+
+
+def _check_keys(node, allowed, where):
+    if not isinstance(node, dict):
+        raise ValueError("%s must be an object, got %s" % (where, type(node).__name__))
+    for key, value in node.items():
+        if key not in allowed:
+            raise ValueError(
+                "%s: unknown key %r - not read by this engine (keys read here: %s)"
+                % (where, key, ", ".join(sorted(allowed))))
+        if value is None and key not in _NULL_MEANS_ABSENT and key not in _CASE_META_KEYS:
+            raise ValueError(
+                "%s: %r is null - give a value or leave the key out" % (where, key))
+
+
+def _check_deductions(ded, where):
+    if ded is None:
+        return
+    _check_keys(ded, _DEDUCTION_KEYS, where)
+    detail = ded.get("dependents_detail") or []
+    if not isinstance(detail, list):
+        raise ValueError("%s.dependents_detail must be a list" % where)
+    for j, dep in enumerate(detail):
+        _check_keys(dep, _DEPENDANT_KEYS, "%s.dependents_detail[%d]" % (where, j))
+
+
+def _validate_case(case):
+    """Refuse a case carrying a key the engine does not read, or a null value."""
+    _check_keys(case, _CASE_KEYS, "case")
+    taxpayers = case.get("taxpayers", [])
+    if not isinstance(taxpayers, list):
+        raise ValueError("case: 'taxpayers' must be a list")
+    for i, tp in enumerate(taxpayers):
+        where = "taxpayers[%d]" % i
+        _check_keys(tp, _TAXPAYER_KEYS, where)
+        if tp.get("irs_jovem") is not None:
+            _check_keys(tp["irs_jovem"], _JOVEM_KEYS, where + ".irs_jovem")
+        _check_deductions(tp.get("deductions"), where + ".deductions")
+    _check_deductions(case.get("deductions"), "deductions")
 
 
 class Estimator:
@@ -336,6 +405,7 @@ class Estimator:
 
         net = Decimal("0")
         espec = Decimal("0")
+        exempt_a = exempt_b = Decimal("0")
 
         # Categoria A: exemption on gross, then the specific deduction.
         # Artigo 25.º n.º 2: where mandatory social-security contributions EXCEED the
@@ -344,7 +414,6 @@ class Estimator:
         # flat figure applies (its own documented approximation).
         a_gross = D(tp.get("cat_a_gross", 0))
         if a_gross > 0 or (eligible and jcat == "A"):
-            exempt_a = Decimal("0")
             if eligible and jcat == "A":
                 exempt_a = self.jovem_exempt(p, a_gross, jyear)
             espec_a = max(p["spec_a"], D(tp.get("ss_contributions", 0)))
@@ -359,7 +428,6 @@ class Estimator:
         if b_gross > 0:
             coeff = D(tp.get("cat_b_coefficient", p["coeff_default"]))
             net_b_pre = coeff * b_gross
-            exempt_b = Decimal("0")
             if eligible and jcat == "B":
                 exempt_b = self.jovem_exempt(p, net_b_pre, jyear)
             net_b = net_b_pre - exempt_b
@@ -374,6 +442,9 @@ class Estimator:
             "net": net,
             "gross": a_gross + b_gross,
             "espec": espec,
+            # Read by _assess only to flag an omission; neither changes a figure.
+            "cat_b_gross": b_gross,
+            "jovem_exempt": exempt_a + exempt_b,
             # art. 70.º n.º 2 applies to titulares whose gross income is
             # predominantly cat A / anexo-I activities / pensions.
             "me_eligible": bool(tp.get("min_existencia_eligible", a_gross >= b_gross)),
@@ -445,8 +516,9 @@ class Estimator:
         return extra
 
     # --- Artigo 78.º-A dependentes e ascendentes (full, with majorações) ---
-    def dependentes_ascendentes(self, p, ded, flags):
-        """Return (deduction_eur, n_dependentes) per art. 78.º-A.
+    def dependentes_ascendentes(self, p, ded, flags, scope=""):
+        """Return (deduction_eur, n_dependentes) per art. 78.º-A. `scope` follows each
+        amount quoted in a flag (" per taxpayer" in separate filing).
 
         `dependents` as a bare integer keeps the legacy behaviour (count x 600, no
         majorações). `dependents_detail` unlocks the full article: a list of
@@ -464,29 +536,80 @@ class Estimator:
 
         if not d:
             flags.append("majoracoes_78a_nao_disponiveis_neste_ano")
-        total = Decimal("0")
-        for i, dep in enumerate(detail):
-            shared = bool(dep.get("shared_residence"))
-            age = dep.get("age")
-            base = (d.get("dependent_shared_residence_eur", Decimal("300")) if shared
-                    else d.get("dependent_fixed_eur", p["dep_fixed"]))
-            # n.º 2 a) and n.º 3 are NOT cumulative (n.º 4) — take the larger.
-            maj_n2 = Decimal("0")
-            maj_n3 = Decimal("0")
-            if age is not None and age <= 3:
-                maj_n2 = (d.get("maj_n2_shared_under3_eur", Decimal("63")) if shared
-                          else d.get("maj_n2_dependent_under3_eur", Decimal("126")))
-            if age is not None and i >= 1 and age <= 6:
-                maj_n3 = (d.get("maj_n3_shared_second_plus_under6_eur", Decimal("150")) if shared
-                          else d.get("maj_n3_second_plus_under6_eur", Decimal("300")))
-            line = base + max(maj_n2, maj_n3)
-            # art. 78.º n.º 9: same dependent on two declarations -> halved per SP.
-            if dep.get("in_two_declarations"):
-                line *= p["dep_half_factor"]
-            total += line
-        # dependent lines already carry their own n.º 9 halving; only the
-        # ascendentes bundle takes the bundle-level factor.
-        return cents(total + self._ascendentes(p, ded) * self._meia_parte(p, ded)), len(detail)
+        # WHICH DEPENDANT IS "THE FIRST" IS A CONVENTION OF THIS ENGINE, NOT THE LAW:
+        # Artigo 78.º-A n.º 3 pays "o segundo dependente e seguintes" and does not say
+        # how the first is chosen. Here the ELDEST is the first (it goes without the
+        # n.º 3 amount); of several tied, the one whose n.º 3 amount is largest (the
+        # lower deduction). Any other possible amount is flagged below.
+        # An age that is not given may be ANY age: the LOWEST total over all of them is used.
+        meia = bool(ded.get("dependentes_meia_parte"))
+        asc = self._ascendentes(p, ded) * self._meia_parte(p, ded)
+        known = [dep["age"] for dep in detail if dep.get("age") is not None]
+        eldest = max(known, default=None)
+        # `top` = the age of the eldest once every gap is filled: the eldest known age, or
+        # one age per older class. With no gaps only the eldest known age has a first.
+        tops = [a for a in self._AGE_CLASSES if eldest is None or a > eldest]
+        if known:
+            tops.append(eldest)
+        totals = []
+        for top in tops:
+            later, first = [], []
+            for dep in detail:
+                age = dep.get("age")
+                options = ([age] if age is not None
+                           else [top] + [a for a in self._AGE_CLASSES if a < top])
+                later.append(min(self._dependente_linha(p, dep, a, meia)[0] for a in options))
+                first.append(self._dependente_linha(p, dep, top, meia)[1]
+                             if age is None or age == top else None)
+            totals += [sum(later, Decimal("0")) - l + f
+                       for l, f in zip(later, first) if f is not None]
+        used = cents(min(totals) + asc)
+        if len(known) < len(detail):
+            flags.append(
+                "dependentes_78a_n3_idade_desconhecida: %d of %d ages not given; used %s%s, the "
+                "lowest amount any ages could give with the eldest as the first dependant (a "
+                "convention of this engine; art. 78.º-A n.º 3 does not settle which applies); "
+                "with this convention the real ages can only raise it%s"
+                % (len(detail) - len(known), len(detail), used, scope,
+                   "; another choice of first dependant may give less" if len(detail) > 1 else ""))
+            return used, len(detail)
+        lines = [self._dependente_linha(p, dep, dep["age"], meia) for dep in detail]
+        all_later = sum((l for l, _ in lines), Decimal("0"))
+        others = sorted({cents(all_later - l + f + asc) for l, f in lines} - {used})
+        if others:
+            flags.append(
+                "dependentes_78a_n3_primeiro_dependente_por_convencao: used %s%s (eldest "
+                "taken as the first dependant - a convention of this engine); another "
+                "choice gives %s%s; art. 78.º-A n.º 3 does not settle which applies"
+                % (used, scope, ", ".join(str(o) for o in others), scope))
+        return used, len(detail)
+
+    # One age per class of art. 78.º-A n.os 2 and 3 (up to 3, up to 6, older): the lowest.
+    _AGE_CLASSES = (0, 4, 7)
+
+    @staticmethod
+    def _dependente_linha(p, dep, age, meia):
+        """(amount as a second-or-later dependant, amount as the first) at `age`."""
+        d = p.get("deps") or {}
+        shared = bool(dep.get("shared_residence"))
+        base = (d.get("dependent_shared_residence_eur", Decimal("300")) if shared
+                else d.get("dependent_fixed_eur", p["dep_fixed"]))
+        # n.º 2 a) and n.º 3 are NOT cumulative (n.º 4) — take the larger.
+        maj_n2 = Decimal("0")
+        maj_n3 = Decimal("0")
+        if age <= 3:
+            maj_n2 = (d.get("maj_n2_shared_under3_eur", Decimal("63")) if shared
+                      else d.get("maj_n2_dependent_under3_eur", Decimal("126")))
+        if age <= 6:
+            maj_n3 = (d.get("maj_n3_shared_second_plus_under6_eur", Decimal("150")) if shared
+                      else d.get("maj_n3_second_plus_under6_eur", Decimal("300")))
+            if age <= 3:   # own amount in the 2022 data only (Lei n.º 12/2022)
+                maj_n3 = d.get("maj_n3_shared_second_plus_under3_eur" if shared
+                               else "maj_n3_second_plus_under3_eur", maj_n3)
+        # art. 78.º n.º 9: halved ONCE, marked per dependant, on the bundle or both.
+        factor = (p["dep_half_factor"] if (dep.get("in_two_declarations") or meia)
+                  else Decimal("1"))
+        return (base + max(maj_n2, maj_n3)) * factor, (base + maj_n2) * factor
 
     @staticmethod
     def _meia_parte(p, ded):
@@ -533,6 +656,12 @@ class Estimator:
 
         # 1. rendimento coletável, then the art. 70.º abatimento
         comps = [self.taxpayer_components(p, tp) for tp in taxpayers]
+        # Omissions constants.json declares ("modeled": false): flagged, no figure changes.
+        for c in comps:
+            if c["cat_b_gross"] > 0:
+                flags.append("cat_b_reducao_15pct_despesas_justificadas_nao_modelada")
+            if c["jovem_exempt"] > 0:
+                flags.append("irs_jovem_englobamento_para_taxa_nao_modelado")
         rc_pre = sum((c["net"] for c in comps), Decimal("0"))
         abat = self.minimo_existencia(p, comps, n_taxpayers, flags)
         rc = max(Decimal("0"), rc_pre - abat)
@@ -583,7 +712,8 @@ class Estimator:
 
         subject_sum = health + education + rent + ppr
 
-        dependents, n_dependentes = self.dependentes_ascendentes(p, ded, flags)
+        dependents, n_dependentes = self.dependentes_ascendentes(
+            p, ded, flags, " per taxpayer" if limit_factor != Decimal("1") else "")
 
         # art. 78.º n.º 7 corpo: in tributação conjunta the limit band is chosen on the
         # rendimento coletável AFTER the art. 69.º divisor, not on the pooled figure.
@@ -594,6 +724,9 @@ class Estimator:
         # majorado by 5% PER DEPENDENT (all of them, not only those past the second).
         if limit is not None and p["gc_maj_min_deps"] and n_dependentes >= p["gc_maj_min_deps"]:
             limit = cents(limit * (Decimal("1") + p["gc_maj_pct"] * D(n_dependentes)))
+        elif limit is not None and n_dependentes >= 3 and subject_sum > limit:
+            # 2022-2024 carry no n.º 8 data: the limit applied is too low, so say so.
+            flags.append("majoracao_78_n8_limite_global_nao_modelada_neste_ano")
         capped_subject = subject_sum if limit is None else min(subject_sum, limit)
 
         if ded.get("monoparental"):
@@ -674,29 +807,62 @@ class Estimator:
         liquidações — NOT one pooled assessment. Attribution conventions:
           * deductions: prefer a per-taxpayer "deductions" object; otherwise the
             case-level household bundle is split 50/50 (see _split_deductions).
-          * retention: prefer a per-taxpayer "retention" field; otherwise the
-            case-level retention_total is split PRO-RATA to each taxpayer's gross
-            income (direction of error: a spouse whose withholding was actually
-            heavier than their income share is under-credited, and vice-versa; the
-            summed household apuramento is unaffected by the split — only the
-            per-taxpayer breakdown is). Both conventions are documented in
-            constants.json documented_approximations.
+          * retention: a per-taxpayer "retention" field is honoured; what is left
+            of the case-level retention_total is split PRO-RATA to gross among the
+            taxpayers who gave none, so the credits add up to the retention given
+            and only the per-taxpayer breakdown is approximate.
+        Both conventions are documented in constants.json documented_approximations.
         """
         n = len(taxpayers)
         gross_list = [self._taxpayer_gross(tp) for tp in taxpayers]
-        total_gross = sum(gross_list, Decimal("0"))
         household_split = self._split_deductions(household_ded, n)
+        case_flags = []
+
+        # art. 78.º n.º 2 deducts the retentions actually made, so the credits must ADD
+        # UP to them; the residual cent of the pro-rata split goes to the last taxpayer.
+        unit_rets = [None if tp.get("retention") is None else D(tp["retention"])
+                     for tp in taxpayers]
+        given_sum = sum((r for r in unit_rets if r is not None), Decimal("0"))
+        open_idx = [i for i, r in enumerate(unit_rets) if r is None]
+        if not open_idx:
+            # All explicit: retention_total absent or 0 means "see the taxpayers".
+            if household_retention != 0 and cents(household_retention) != cents(given_sum):
+                raise ValueError(
+                    "per-taxpayer 'retention' adds up to %s but retention_total is %s; "
+                    "make them agree or leave retention_total out"
+                    % (cents(given_sum), cents(household_retention)))
+        else:
+            if len(open_idx) < n and household_retention == 0:
+                remainder = Decimal("0")
+                case_flags.append(
+                    "retencao_nao_indicada: no withholding given for taxpayer(s) %s - "
+                    "credited 0.00" % ", ".join(str(i + 1) for i in open_idx))
+            else:
+                remainder = household_retention - given_sum
+                if remainder < 0:
+                    raise ValueError(
+                        "per-taxpayer 'retention' adds up to %s, more than "
+                        "retention_total %s" % (cents(given_sum), cents(household_retention)))
+            open_gross = sum((gross_list[i] for i in open_idx), Decimal("0"))
+            allocated = Decimal("0")
+            for i in open_idx[:-1]:
+                share = (gross_list[i] / open_gross if open_gross > 0
+                         else D(1) / D(len(open_idx)))
+                unit_rets[i] = cents(remainder * share)
+                allocated += unit_rets[i]
+            unit_rets[open_idx[-1]] = remainder - allocated
 
         breakdown = []
         for i, tp in enumerate(taxpayers):
-            unit_ded = tp["deductions"] if tp.get("deductions") else household_split
-            if tp.get("retention") is not None:
-                unit_ret = D(tp["retention"])
-            elif total_gross > 0:
-                unit_ret = household_retention * (gross_list[i] / total_gross)
-            else:
-                unit_ret = household_retention / D(n)
-            breakdown.append(self._assess(p, [tp], Decimal("1"), unit_ded, unit_ret,
+            # An empty {} overrides the split with nothing; null means absent.
+            own_ded = tp.get("deductions")
+            unit_ded = own_ded if own_ded is not None else household_split
+            if n == 1 and unit_ded:
+                case_flags.append(
+                    "separada_despesas_tratadas_como_proprias: the amounts given are "
+                    "treated as the taxpayer's own; art. 78.º n.º 14 b) counts only 50% "
+                    "of the dependants' expenses and the input does not say whose they are")
+            breakdown.append(self._assess(p, [tp], Decimal("1"), unit_ded, unit_rets[i],
                                           limit_factor=Decimal("0.5")))
 
         def _sum(key):
@@ -715,27 +881,66 @@ class Estimator:
             "coleta_liquida": _sum("coleta_liquida"),
             "apuramento": combined_ap,
             "outcome": _outcome(combined_ap),
-            "flags": sorted({f for u in breakdown for f in u["flags"]}),
+            "flags": sorted({f for u in breakdown for f in u["flags"]} | set(case_flags)),
             "per_taxpayer": breakdown,
         }
 
     def compute(self, case):
+        _validate_case(case)
         year = case.get("income_year", DEFAULT_INCOME_YEAR)
         p = self._params_for(year)
 
         filing = case.get("filing_status", "single")
+        filing = _FILING_ALIASES.get(filing, filing)
+        if filing not in _FILING_STATUSES:
+            raise ValueError(
+                "filing_status %r is not 'single', 'joint' (alias 'conjunta') or 'separate' "
+                "(alias 'separada'); a couple is taxed separately unless it elects joint "
+                "taxation, so say which" % (filing,))
         taxpayers = case.get("taxpayers", [])
+        if filing == "single" and len(taxpayers) > 1:
+            raise ValueError(
+                "filing_status 'single' with %d taxpayers: two taxpayers are assessed "
+                "as 'separate' or 'joint', never pooled with divisor 1" % len(taxpayers))
         ded = case.get("deductions", {}) or {}
         retention = D(case.get("retention_total", 0))
 
-        # Tributação separada with two (or more) taxpayers is NOT one pooled
-        # assessment — assess each individually and sum. Single-taxpayer cases and
-        # joint filing keep the exact pooled-quociente behaviour below unchanged.
-        if filing == "separate" and len(taxpayers) >= 2:
+        # Tributação separada is NOT one pooled assessment — assess each taxpayer
+        # individually and sum. One taxpayer filing separately goes the same way, so the
+        # art. 78.º n.º 14 a) halved limits and the n.º 9 halving reach them too.
+        if filing == "separate" and taxpayers:
             return self._compute_separate(p, year, taxpayers, ded, retention)
 
+        # One bundle and one credit cover the whole return. Null or an empty {} says nothing.
+        own_sum, own_missing = Decimal("0"), False
+        for i, tp in enumerate(taxpayers):
+            if tp.get("deductions") is not None and tp["deductions"] != {}:
+                raise ValueError(
+                    "taxpayers[%d]: 'deductions' is not read per taxpayer when filing_status "
+                    "is %r - give it at case level, as 'deductions'" % (i, filing))
+            own = tp.get("retention")
+            if own is None or own == {}:
+                own_missing = True   # "none given" is not 0: the total may cover this one
+                continue
+            if (isinstance(own, bool) or not isinstance(own, (int, float, Decimal))
+                    or not D(own).is_finite() or own < 0):
+                raise ValueError(
+                    "taxpayers[%d]: 'retention' must be a number, 0 or more, got %r" % (i, own))
+            own_sum += D(own)
+        # Withheld tax is never dropped in silence: used when no total is given, else it must
+        # agree - or stay below the total while a taxpayer has no value (the total is credited).
+        if own_sum > 0:
+            if case.get("retention_total") is None:
+                retention = own_sum
+            elif (cents(retention) != cents(own_sum)
+                    and not (own_missing and cents(own_sum) < cents(retention))):
+                raise ValueError(
+                    "per-taxpayer 'retention' adds up to %s but retention_total is %s: put all "
+                    "the tax withheld in retention_total, then remove the per-taxpayer values"
+                    % (cents(own_sum), cents(retention)))
+
         divisor = Decimal("2") if filing == "joint" else Decimal("1")
-        unit = self._assess(p, taxpayers, divisor, ded, retention)
+        unit =self._assess(p, taxpayers, divisor, ded, retention)
         return {
             "income_year": int(year),
             "rendimento_coletavel": unit["rendimento_coletavel"],
@@ -931,6 +1136,377 @@ def run_rent_78e_n4_flag_test(est):
     return 1 if fails else 0
 
 
+# ---------------------------------------------------------------------------
+# Golden-free behaviour checks; each goes RED when its fix is reverted. Shared probe:
+# income year 2025, 'single', one taxpayer, cat_a_gross 40000, retention_total 8000.
+# ---------------------------------------------------------------------------
+
+def _probe(deductions=None, **overrides):
+    return dict({"income_year": 2025, "filing_status": "single",
+                 "taxpayers": [{"cat_a_gross": 40000.0}], "retention_total": 8000.0,
+                 "deductions": deductions or {}}, **overrides)
+
+
+def _couple(status, first=None, second=None, **overrides):
+    """Two taxpayers, 30000 each, income year 2025."""
+    return dict({"income_year": 2025, "filing_status": status,
+                 "taxpayers": [dict({"cat_a_gross": 30000.0}, **(tp or {}))
+                               for tp in (first, second)]}, **overrides)
+
+
+def _deps(*ages, **common):
+    return {"dependents_detail": [dict({"age": a}, **common) for a in ages]}
+
+
+def _expect(ok, label, got=None):
+    print(("PASS  " if ok else "FAIL  ") + label + ("" if ok else "; got %s" % (got,)))
+    return 0 if ok else 1
+
+
+def _refusal(est, case, run=None):
+    """The ValueError message compute() (or `run`) refuses `case` with, or None if it computes."""
+    try:
+        (run or est.compute)(case)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def _second_engine(year):
+    """scripts/oracle.py's own engine for `year`, for tests that must hold in BOTH."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import oracle  # noqa: E402
+    for name in oracle.CURRENT_LAW_FILES:
+        constants = load_json(ASSETS / name)
+        if int(constants["_meta"]["income_year"]) == year:
+            return oracle.TaxaMediaOracle(constants)
+    raise ValueError("oracle.py carries no income year %s" % year)
+
+
+def run_dependant_order_convention_test(est):
+    """Artigo 78.º-A n.º 3: eldest-first is a CONVENTION of this engine, not the law.
+    Neither engine may depend on input order; every other amount must be flagged."""
+    fails = 0
+    orc = _second_engine(2025)
+    prefix = "dependentes_78a_n3_primeiro_dependente_por_convencao"
+    for ages, used, others in (((2, 5), "1500.00", ("1626.00",)),
+                               ((4, 10), "1500.00", ("1200.00",)),
+                               ((2, 5, 10), "2400.00", ("2100.00", "2226.00")),
+                               ((10, 10), "1200.00", ())):
+        for order in (ages, ages[::-1]):
+            case = _probe(_deps(*order))
+            got, second = est.compute(case), orc.liquidate(case)
+            flag = "".join(f for f in got["flags"] if f.startswith(prefix))
+            told = (used, "convention", "does not settle") + others if others else ()
+            fails += _expect(
+                str(got["total_deducoes"]) == str(second["total_deducoes"]) == used
+                and bool(flag) == bool(others) and all(t in flag for t in told),
+                "ages %s: %s in both engines, other amounts flagged: %s"
+                % (list(order), used, ", ".join(others) or "none"),
+                (got["total_deducoes"], second["total_deducoes"], got["flags"]))
+    # Same age, one in shared residence: the first is the one that would get most from n.º 3.
+    pair = [{"age": 5}, {"age": 5, "shared_residence": True}]
+    for order in (pair, pair[::-1]):
+        case = _probe({"dependents_detail": order})
+        got = [str(run(case)["total_deducoes"]) for run in (est.compute, orc.liquidate)]
+        fails += _expect(got == ["1050.00"] * 2, "same-age tie: 1050.00 in both engines", got)
+    flags = " ".join(est.compute(_couple("separate", deductions=_deps(4, 10)))["flags"])
+    fails += _expect("used 750.00 per taxpayer" in flags and "600.00 per taxpayer" in flags,
+                     "separate: the flagged amounts are called per taxpayer", flags)
+    return fails
+
+
+def run_unknown_age_test(est):
+    """An age not given: the deduction is the lowest that any ages could give."""
+    fails = 0
+    prefix = "dependentes_78a_n3_idade_desconhecida"
+    orc = _second_engine(2025)
+    tail = ("with this convention the real ages can only raise it; another choice of first "
+            "dependant may give less")
+    for ages in ((None, 4), (4, None), (None, 2), (2, None)):
+        case = _probe(_deps(*ages))
+        got, second = est.compute(case), orc.liquidate(case)
+        flag = "".join(f for f in got["flags"] if f.startswith("dependentes_78a_n3"))
+        fails += _expect(
+            all((str(r["total_deducoes"]), str(r["coleta_liquida"])) == ("1500.00", "6896.67")
+                for r in (got, second))
+            and flag.startswith(prefix) and "used 1500.00, the lowest" in flag
+            and flag.endswith(tail),
+            "ages %s: 1500.00 in both engines, flagged as the lowest by convention" % list(ages),
+            (got, second))
+    flags = est.compute(_probe(_deps(None)))["flags"]
+    fails += _expect(any(f.startswith(prefix) and "used 600.00, the lowest" in f
+                         and f.endswith("the real ages can only raise it") for f in flags),
+                     "one dependant, age not given: no other choice of first is mentioned", flags)
+    shared, halved = {"shared_residence": True}, {"in_two_declarations": True}
+    for year in sorted(est.years):
+        def total(detail):
+            return est.dependentes_ascendentes(
+                est.years[year], {"dependents_detail": detail}, [])[0]
+        second = _second_engine(year) if year >= 2025 else None   # oracle.BLIND_SPOTS_YEARS
+        bad = []
+        for shape in ([{}], [{}, {"age": 4}], [shared, {"age": 4}], [{}, dict(shared, age=5)],
+                      [halved, {"age": 2}, {"age": 10}], [{}, shared, {"age": 5}],
+                      [{}, shared, halved]):
+            gaps = [i for i, dep in enumerate(shape) if "age" not in dep]
+            fill = sorted({0, 3, 4, 6, 7, 39} | {dep["age"] for dep in shape if "age" in dep})
+            possible = set()
+            for ages in itertools.product(fill, repeat=len(gaps)):
+                whole = [dict(dep) for dep in shape]
+                for i, age in zip(gaps, ages):
+                    whole[i]["age"] = age
+                possible.add(total(whole))
+            seen = {total(shape), total(shape[::-1])}
+            if second:
+                seen.add(second.liquidate(_probe({"dependents_detail": shape},
+                                                 income_year=year))["total_deducoes"])
+            if seen != {min(possible)}:
+                bad.append((shape, seen, sorted(possible)))
+        fails += _expect(not bad, "%d: unknown ages give the lowest possible amount" % year, bad)
+    return fails
+
+
+def run_refusals_test(est):
+    """Input that would give a confident wrong answer is refused, naming the reason."""
+    fails = 0
+    for label, case, needle in (
+            ("unknown income key", _probe(taxpayers=[{"cat_h_gross": 50000.0}]), "'cat_h_gross'"),
+            ("null income", _probe(taxpayers=[{"cat_a_gross": None}]), "'cat_a_gross'"),
+            ("misspelt deduction", _probe({"health_expense": 2000.0}), "'health_expense'"),
+            ("filing_status 'married'", _couple("married"), "'married'"),
+            ("'single' with two taxpayers", _couple("single"), "'single' with 2"),
+            ("explicit retention 7000 of a 6000 total",
+             _couple("separate", {"retention": 7000.0}, retention_total=6000.0), "7000.00"),
+            ("all-explicit retention 5000 against a 6000 total",
+             _couple("separate", {"retention": 2000.0}, {"retention": 3000.0},
+                     retention_total=6000.0), "5000.00"),
+            ("per-taxpayer deductions, single",
+             _probe(taxpayers=[{"cat_a_gross": 40000.0,
+                                "deductions": {"health_expenses": 2000.0}}]), "'deductions' is not"),
+            ("per-taxpayer deductions, joint",
+             _couple("joint", None, {"deductions": {"health_expenses": 2000.0}}),
+             "'deductions' is not")):
+        msg = _refusal(est, case)
+        fails += _expect(msg is not None and needle in msg, "refused: " + label, msg)
+    for label, case, want in (
+            ("null per-taxpayer retention and deductions, single",
+             _probe(taxpayers=[{"cat_a_gross": 40000.0, "retention": None, "deductions": None}]),
+             "-396.67"),
+            ("null retention_total, 5000 + 3000 per taxpayer",
+             _couple("separate", {"retention": 5000.0},
+                     {"cat_a_gross": 20000.0, "retention": 3000.0}, retention_total=None),
+             "603.39")):
+        msg = _refusal(est, case) or str(est.compute(case)["apuramento"])
+        fails += _expect(msg == want, "%s: absent, apuramento %s" % (label, want), msg)
+    second = _second_engine(2025).liquidate   # oracle.py called directly, not after compute()
+    own = {"deductions": {"health_expenses": 2000.0}}
+    for status, case in (("single", _probe(taxpayers=[dict(own, cat_a_gross=40000.0)])),
+                         ("joint", _couple("joint", None, own))):
+        msg = _refusal(est, case, second)
+        fails += _expect(msg is not None and "oracle.py" in msg and "'deductions'" in msg,
+                         "oracle refuses per-taxpayer deductions, %s" % status, msg)
+    for blank in (None, {}):
+        case = _probe(taxpayers=[{"cat_a_gross": 40000.0, "retention": blank, "deductions": blank}])
+        msg = _refusal(est, case, second) or str(second(case)["apuramento"])
+        fails += _expect(msg == "-396.67", "oracle: per-taxpayer %r is absent" % (blank,), msg)
+    scored = _probe(id="scored-item", label="inputs + claim", coleta_liquida=1, apuramento=1)
+    fails += _expect(_refusal(est, scored) is None, "a scored item (inputs + claim) computes",
+                     _refusal(est, scored))
+    for alias, name in (("conjunta", "joint"), ("separada", "separate")):
+        msg = _refusal(est, _couple(alias))
+        fails += _expect(msg is None and est.compute(_couple(alias))["coleta_liquida"]
+                         == est.compute(_couple(name))["coleta_liquida"],
+                         "'%s' equals '%s'" % (alias, name), msg)
+    return fails
+
+
+def run_pooled_retention_test(est):
+    """Single / joint: withholding given per taxpayer is credited once or refused, never
+    dropped (78.o n.2). It may stay below the total only while a taxpayer has no value:
+    absent or null is not 0. Every case goes through both engines."""
+    fails = 0
+
+    def one(own, **total):
+        return dict({"income_year": 2025, "filing_status": "single",
+                     "taxpayers": [{"cat_a_gross": 40000.0, "retention": own}]}, **total)
+
+    def two(**total):
+        return _couple("joint", {"retention": 5000.0},
+                       {"cat_a_gross": 20000.0, "retention": 3000.0}, **total)
+
+    def pair(first, second, total):
+        return _couple("joint", first, dict({"cat_a_gross": 20000.0}, **second),
+                       retention_total=total)
+
+    engines = (("estimator", est.compute), ("oracle", _second_engine(2025).liquidate))
+    for label, case, want in (
+            ("joint 5000 + 3000, total 8000", two(retention_total=8000.0), "878.77"),
+            ("joint 5000 + 3000, no total", two(), "878.77"),
+            ("joint 5000 + 3000, null total", two(retention_total=None), "878.77"),
+            ("joint 5000 + 3000, total equal to the cent", two(retention_total=8000.004), "878.77"),
+            ("joint, no per-taxpayer value, total 8000", pair({}, {}, 8000.0), "878.77"),
+            ("joint 5000 + absent, total 8000", pair({"retention": 5000.0}, {}, 8000.0), "878.77"),
+            ("joint 5000 + null, total 8000",
+             pair({"retention": 5000.0}, {"retention": None}, 8000.0), "878.77"),
+            ("joint 0 + absent, total 8000", pair({"retention": 0}, {}, 8000.0), "878.77"),
+            ("single 0, total 8000", one(0, retention_total=8000.0), "-396.67"),
+            ("single 0, no total", one(0), "-8396.67"),
+            ("single 8000, no total", one(8000.0), "-396.67")):
+        for name, run in engines:
+            msg = _refusal(est, case, run) or str(run(case)["apuramento"])
+            fails += _expect(msg == want, "%s, %s: apuramento %s" % (name, label, want), msg)
+    advice = "put all the tax withheld in retention_total, then remove the per-taxpayer values"
+    for label, case, needles in (
+            ("8000 against a 7000 total", two(retention_total=7000.0),
+             ("8000.00", "7000.00", advice)),
+            ("8000 against a total of 0", two(retention_total=0), ("8000.00", " 0.00", advice)),
+            ("5000 + absent against a 4000 total", pair({"retention": 5000.0}, {}, 4000.0),
+             ("5000.00", "4000.00", advice)),
+            ("0 + 5000, both given, against an 8000 total",
+             pair({"retention": 0}, {"retention": 5000.0}, 8000.0),
+             ("5000.00", "8000.00", advice)),
+            ("negative", one(-5.0), ("'retention'", "-5.0")),
+            ("text", one("8000"), ("'retention'", "'8000'")),
+            ("false", one(False), ("'retention'", "False")),
+            ("not a number", one(float("nan")), ("'retention'", "nan"))):
+        for name, run in engines:
+            msg = _refusal(est, case, run)
+            fails += _expect(msg is not None and all(n in msg for n in needles),
+                             "%s refuses per-taxpayer retention: %s" % (name, label), msg)
+    return fails
+
+
+def run_amounts_test(est):
+    """Deduction totals, coletas and credited withholding no bundled case covers."""
+    fails = 0
+    spend = {"health_expenses": 2000.0, "general_family_expenses": 2000.0, "rent_paid": 6000.0}
+    health = {"health_expenses": 2000.0}
+    empty, null = {"deductions": {}}, {"deductions": None}
+    stale = "majoracoes_78a_nao_disponiveis_neste_ano"
+    for label, case, ded, cl in (
+            ("one-taxpayer separate, halved limits (78.o n.14 a))",
+             _probe(spend, filing_status="separate"), "900.00", "7496.67"),
+            ("one-taxpayer separate, dependant aged 10 (78.o n.9)",
+             _probe(_deps(10), filing_status="separate"), "300.00", None),
+            ("separate, per-taxpayer {} overrides the household split",
+             _couple("separate", empty, empty, deductions=health), "0.00", "10013.68"),
+            ("separate, per-taxpayer null keeps the household split",
+             _couple("separate", null, null, deductions=health), "300.00", None),
+            ("2022 ages 10, 5", _probe(_deps(10, 5), income_year=2022), "1350.00", "8864.82"),
+            ("2022 ages 10, 5 shared residence",
+             _probe(_deps(10, 5, shared_residence=True), income_year=2022), "675.00", None),
+            ("2022 ages 10, 2", _probe(_deps(10, 2), income_year=2022), "1500.00", None),
+            ("2022 ages 10, 2 shared residence",
+             _probe(_deps(10, 2, shared_residence=True), income_year=2022), "750.00", None),
+            ("2025 ages 10, 2 shared residence",
+             _probe(_deps(10, 2, shared_residence=True)), "750.00", None),
+            ("2023 ages 10, 5", _probe(_deps(10, 5), income_year=2023), "1500.00", None),
+            ("2024 ages 10, 5", _probe(_deps(10, 5), income_year=2024), "1500.00", None)):
+        got = est.compute(case)
+        fails += _expect(str(got["total_deducoes"]) == ded and stale not in got["flags"]
+                         and cl in (None, str(got["coleta_liquida"])),
+                         "%s: deductions %s" % (label, ded), got)
+
+    orc = _second_engine(2025)
+    for label, ded in (   # 78.o n.9: a shared dependant is halved ONCE, however marked
+            ("on the bundle", dict(_deps(10, 10), dependentes_meia_parte=True)),
+            ("per dependant", _deps(10, 10, in_two_declarations=True)),
+            ("both", dict(_deps(10, 10, in_two_declarations=True), dependentes_meia_parte=True))):
+        cls = [str(run(_probe(ded))["coleta_liquida"]) for run in (est.compute, orc.liquidate)]
+        fails += _expect(cls == ["7796.67"] * 2,
+                         "78.o n.9 marked %s: CL 7796.67 in both engines" % label, cls)
+
+    got = [str(run(_probe(_deps(3)))["total_deducoes"]) for run in (est.compute, orc.liquidate)]
+    fails += _expect(got == ["726.00"] * 2,
+                     "78.o-A n.2, one dependant aged exactly 3: 726.00 in both engines", got)
+
+    for label, case, want in (   # 78.o n.2: credits add up to the retention given
+            ("2000 explicit of a 6000 total",
+             _couple("separate", {"retention": 2000.0}, retention_total=6000.0), "6000.00"),
+            ("total 0.01, none explicit", _couple("separate", retention_total=0.01), "0.01"),
+            ("2000 + 3000 explicit, total 0",
+             _couple("separate", {"retention": 2000.0}, {"retention": 3000.0},
+                     retention_total=0), "5000.00"),
+            ("2000 explicit, no total",
+             _couple("separate", {"retention": 2000.0}), "2000.00")):
+        got = est.compute(case)
+        credited = str(cents(got["apuramento"] + got["coleta_liquida"]))
+        fails += _expect(credited == want, "separate, %s: %s credited" % (label, want), credited)
+    return fails
+
+
+def run_flags_test(est):
+    """A partial or assumed result says so; a complete one does not."""
+    fails = 0
+    cat_b = "cat_b_reducao_15pct_despesas_justificadas_nao_modelada"
+    jovem = "irs_jovem_englobamento_para_taxa_nao_modelado"
+    own = "separada_despesas_tratadas_como_proprias"
+    no_ret = "retencao_nao_indicada"
+    maj_n8 = "majoracao_78_n8_limite_global_nao_modelada_neste_ano"
+    large = dict(_deps(10, 10, 10), health_expenses=10000.0, education_expenses=4000.0,
+                 rent_paid=6000.0)
+    for label, case, want in (
+            ("cat B income", _probe(taxpayers=[{"cat_b_gross": 50000.0}]), {cat_b}),
+            ("IRS Jovem exemption", _probe(taxpayers=[{
+                "cat_a_gross": 100000.0,
+                "irs_jovem": {"eligible": True, "category": "A", "year": 1}}]), {jovem}),
+            ("plain cat A", _probe(), set()),
+            ("one-taxpayer separate with expenses",
+             _probe({"health_expenses": 2000.0}, filing_status="separate"), {own}),
+            ("separate, one withholding not given",
+             _couple("separate", {"retention": 2000.0}), {no_ret}),
+            ("2023, three dependants, limit binds", _probe(large, income_year=2023), {maj_n8}),
+            ("2025, three dependants (n.8 modelled)", _probe(large), set())):
+        flags = est.compute(case)["flags"]
+        got = {k for k in (cat_b, jovem, own, no_ret, maj_n8)
+               if any(f.startswith(k) for f in flags)}
+        fails += _expect(got == want, "%s: flags %s" % (label, sorted(want) or "none"), flags)
+    return fails
+
+
+def run_score_output_test(est):
+    """Score mode: flags printed; a refused case or an unreadable claim is one ERROR
+    line, not a traceback, and the run goes on and exits 1."""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = _score_items(est, {}, [
+                _probe(id="bad-year", income_year=1999),
+                _probe(id="bad-claim", coleta_liquida="n/a"),
+                _probe(id="flagged-cat-b", taxpayers=[{"cat_b_gross": 50000.0}])])
+    except (ValueError, ArithmeticError) as exc:
+        return _expect(False, "score mode survives a bad case", repr(exc))
+    out = buf.getvalue()
+    return _expect(rc == 1 and all(t in out for t in (
+        "ERROR bad-year:", "ERROR bad-claim:", "CALC  flagged-cat-b", "FLAG  cat_b_reducao")),
+        "score mode: ERROR lines, exit 1, later case computed with its flag", (rc, out))
+
+
+def run_asset_text_test(est):
+    """Asset prose must state the rule the law and the engine apply."""
+    fails = 0
+    matrix = {r["id"]: json.dumps(r, ensure_ascii=False)
+              for r in load_json(ASSETS / "deduction-matrix.json")["rows"]}
+    surtax = [i["direction"] for i in load_json(CONSTANTS_PATH)["documented_approximations"]["items"]
+              if "68.º-A" in i["item"]][0]
+    for name, text, stale, stated in (
+            ("global-cap-2025", matrix["global-cap-2025"], ("83696", "beyond the second"), "80000"),
+            ("global-cap-2026", matrix["global-cap-2026"], ("83696", "beyond the second"), "80000"),
+            ("lares", matrix["lares"], ("IAS", "920"), "retribuicao minima mensal garantida"),
+            ("lares, whose income counts", matrix["lares"], ("beneficiary's own income",),
+             "the taxpayer (no income limit) and for dependants, ascendants and collaterals"),
+            ("consignacao", matrix["consignacao"], ("0.5%",), "1% of the tax"),
+            ("solidarity surtax note", surtax, ("do not carry",), "2022-2024 carry")):
+        fails += _expect(stated in text and not any(s in text for s in stale),
+                         "%s: states '%s'" % (name, stated), text)
+    for year in (2022, 2023, 2024):
+        got = est.compute(_probe(taxpayers=[{"cat_a_gross": 120000.0}], income_year=year))
+        fails += _expect(got["coleta_solidariedade"] > 0, "%d: solidarity surtax applied" % year,
+                         got["coleta_solidariedade"])
+    return fails
+
+
 def run_selftest():
     est = _build_estimator()
     print("IRS estimator self-test (multi-year %d-%d)" % (min(est.years), max(est.years)))
@@ -939,12 +1515,19 @@ def run_selftest():
     rp, rf = run_retro_selftest(est)
     guard = run_unknown_guard_test(est)
     rent_flag = run_rent_78e_n4_flag_test(est)
+    print("\nBehaviour checks")
+    print("-" * 66)
+    behaviour = sum(test(est) for test in (
+        run_dependant_order_convention_test, run_unknown_age_test, run_refusals_test,
+        run_pooled_retention_test, run_amounts_test, run_flags_test, run_score_output_test,
+        run_asset_text_test))
     print("=" * 66)
-    total_fail = gf + rf + guard + rent_flag
+    total_fail = gf + rf + guard + rent_flag + behaviour
     print("SUMMARY: golden %d passed/%d failed | retro %d passed/%d failed | "
-          "unknown-guard %s | renda-78e-n4-flag %s"
+          "unknown-guard %s | renda-78e-n4-flag %s | behaviour checks %s"
           % (gp, gf, rp, rf, "PASS" if guard == 0 else "FAIL",
-             "PASS" if rent_flag == 0 else "FAIL"))
+             "PASS" if rent_flag == 0 else "FAIL",
+             "PASS" if behaviour == 0 else "FAIL (%d)" % behaviour))
     return 0 if total_fail == 0 else 1
 
 
@@ -963,11 +1546,20 @@ def run_score(candidate_path):
         items = cand
     else:
         items = [cand]
+    return _score_items(est, golden_by_id, items)
 
+
+def _score_items(est, golden_by_id, items):
+    """The scoring loop of run_score, on loaded items so the self-test can drive it. A
+    case that cannot be scored prints one ERROR line; the run goes on and exits 1."""
     print("Scoring candidate output against the IRS estimator")
     print("=" * 66)
-    checked = matched = 0
+    checked = matched = errors = 0
     for item in items:
+        if not isinstance(item, dict):
+            errors += 1
+            print("ERROR <no-id>: a case must be a JSON object")
+            continue
         cid = item.get("id", "<no-id>")
         if "taxpayers" in item or "filing_status" in item:
             source_case = item
@@ -976,28 +1568,36 @@ def run_score(candidate_path):
         else:
             print("SKIP  %-34s (no inputs and unknown id)" % cid)
             continue
-        got = est.compute(source_case)
-        checked += 1
         claim_cl = item.get("coleta_liquida")
         claim_ap = item.get("apuramento")
+        try:
+            got = est.compute(source_case)
+            cl_ok = claim_cl is None or cents(claim_cl) == got["coleta_liquida"]
+            ap_ok = claim_ap is None or cents(claim_ap) == got["apuramento"]
+        except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            errors += 1
+            print("ERROR %s: %s" % (cid, exc))
+            continue
+        checked += 1
         if claim_cl is None and claim_ap is None:
             print("CALC  %-34s CL=%s  apur=%s  %s"
                   % (cid, got["coleta_liquida"], got["apuramento"], got["outcome"]))
-            continue
-        cl_ok = claim_cl is None or cents(claim_cl) == got["coleta_liquida"]
-        ap_ok = claim_ap is None or cents(claim_ap) == got["apuramento"]
-        if cl_ok and ap_ok:
-            matched += 1
-            print("MATCH %-34s CL=%s  apur=%s  %s"
-                  % (cid, got["coleta_liquida"], got["apuramento"], got["outcome"]))
         else:
-            print("DIFF  %-34s" % cid)
-            print("      claimed  CL=%s  apur=%s" % (claim_cl, claim_ap))
-            print("      computed CL=%s  apur=%s  %s"
-                  % (got["coleta_liquida"], got["apuramento"], got["outcome"]))
+            if cl_ok and ap_ok:
+                matched += 1
+                print("MATCH %-34s CL=%s  apur=%s  %s"
+                      % (cid, got["coleta_liquida"], got["apuramento"], got["outcome"]))
+            else:
+                print("DIFF  %-34s" % cid)
+                print("      claimed  CL=%s  apur=%s" % (claim_cl, claim_ap))
+                print("      computed CL=%s  apur=%s  %s"
+                      % (got["coleta_liquida"], got["apuramento"], got["outcome"]))
+        for flag in got["flags"]:
+            print("      FLAG  %s" % flag)
     print("=" * 66)
-    print("SCORE: %d checked, %d matched the estimator." % (checked, matched))
-    return 0
+    print("SCORE: %d checked, %d matched the estimator, %d refused with an error."
+          % (checked, matched, errors))
+    return 1 if errors else 0
 
 
 def main(argv=None):

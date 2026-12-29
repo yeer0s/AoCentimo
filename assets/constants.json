@@ -21,7 +21,7 @@
   },
   "brackets_2025": {
     "method": "Artigo 68.º CIRS. coleta = tax computed cumulatively on marginal rates; equivalently the taxa-média split (lower-bracket ceiling at its average rate + excess at the next marginal rate). taxa_media columns below are the effective average rate at each bracket ceiling and are provided for cross-checking against the published Art. 68.º table.",
-    "confirmation": "All 9 rows CONFIRMED against public 2025-income-year tables. Cross-corroborated: the 1st-bracket ceiling (8059) and 8th-bracket ceiling (83696) also appear as the global-cap formula endpoints fixed independently in the deducoes global cap. taxa_media values reproduce the published Art. 68.º 2025 averages.",
+    "confirmation": "All 9 rows CONFIRMED against public 2025-income-year tables. The 1st-bracket ceiling (8059) is also the lower endpoint of the global-cap formula; its upper endpoint is 80000, the first threshold of Artigo 68.º-A n.º 1 (Artigo 78.º n.º 7), not the 8th-bracket ceiling (83696), so the cap corroborates no 8th-bracket figure. taxa_media values reproduce the published Art. 68.º 2025 averages.",
     "sources": [
       "FiscalPT — Escalões de IRS 2025, Tabela Completa (fiscalpt.com/guia/escaloes-irs-2025)",
       "PwC Portugal — Guia Fiscal 2025, IRS (pwc.pt/pt/pwcinforfisco/guia-fiscal/2025/irs.html)",
@@ -161,7 +161,7 @@
       "maj_n3_second_plus_under6_eur": 300.0,
       "maj_n3_shared_second_plus_under6_eur": 150.0,
       "maj_cumulative": false,
-      "note": "Artigo 78.º-A CIRS integral. n.º 1 a) 600 por dependente; b) 300 a cada sujeito passivo em residência alternada (responsabilidades parentais conjuntas); c) 525 por ascendente em comunhão de habitação. n.º 2 a) +126 (ou +63 em residência alternada) por dependente com idade <= 3 anos a 31 de dezembro; b) +110 quando exista apenas UM ascendente. n.º 3 +300 (ou +150) para o SEGUNDO dependente e seguintes com idade <= 6 anos, independentemente da idade do primeiro. n.º 4: as majorações dos n.os 2 e 3 NÃO são cumuláveis — aplica-se a maior. Ordem dos dependentes = ordem em que são declarados (o 'primeiro' é o de índice 0).",
+      "note": "Artigo 78.º-A CIRS integral. n.º 1 a) 600 por dependente; b) 300 a cada sujeito passivo em residência alternada (responsabilidades parentais conjuntas); c) 525 por ascendente em comunhão de habitação. n.º 2 a) +126 (ou +63 em residência alternada) por dependente com idade <= 3 anos a 31 de dezembro; b) +110 quando exista apenas UM ascendente. n.º 3 +300 (ou +150) para o SEGUNDO dependente e seguintes com idade <= 6 anos, independentemente da idade do primeiro. n.º 4: as majorações dos n.os 2 e 3 NÃO são cumuláveis — aplica-se a maior. O n.º 3 não diz como se determina o 'primeiro' dependente: por CONVENÇÃO deste motor (não da lei) é o mais velho, o resultado não depende da ordem da lista, e sempre que outra escolha desse outro montante o resultado leva uma flag com o montante usado e os restantes (em tributação separada, por sujeito passivo). Se faltar alguma idade, é usado o montante mais baixo que quaisquer idades poderiam dar, com flag própria.",
       "source": "Artigo 78.º-A CIRS (assets/law/irs78a.md, sha256/16 df53b0efb6e426f3)."
     },
     "reducao_dependente_em_duas_declaracoes": {
@@ -273,7 +273,7 @@
       {
         "item": "Adicional de solidariedade (Artigo 68.º-A) on rendimento coletável above 80000 EUR",
         "modeled": true,
-        "direction": "NOW MODELLED (2026-07-24): 2.5% on the 80k-250k band and 5% above 250k, applied after the Artigo 69.º divisor and multiplied back, exactly as Artigo 68.º applies. Previously omitted, which UNDERSTATED tax for high earners. Income years 2022-2024 still do not carry the bands and emit the flag adicional_solidariedade_nao_modelado_neste_ano."
+        "direction": "NOW MODELLED (2026-07-24): 2.5% on the 80k-250k band and 5% above 250k, applied after the Artigo 69.º divisor and multiplied back, exactly as Artigo 68.º applies. Previously omitted, which UNDERSTATED tax for high earners. Income years 2022-2024 carry the bands too (constants-multiyear.json) and the engine applies them; the flag adicional_solidariedade_nao_modelado_neste_ano is only for a year without them."
       },
       {
         "item": "IRS Jovem englobamento para determinação da taxa (isenção com progressividade)",

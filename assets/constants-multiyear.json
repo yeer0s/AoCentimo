@@ -170,6 +170,23 @@
           "note": "Base cap only (uplifts not modeled).",
           "source": "CIRS art. 78-D (stable)."
         },
+        "dependentes_ascendentes": {
+          "dependent_fixed_eur": 600.0,
+          "dependent_shared_residence_eur": 300.0,
+          "ascendant_fixed_eur": 525.0,
+          "ascendant_single_uplift_eur": 110.0,
+          "maj_n2_dependent_under3_eur": 126.0,
+          "maj_n2_shared_under3_eur": 63.0,
+          "maj_n3_second_plus_under3_eur": 300.0,
+          "maj_n3_shared_second_plus_under3_eur": 150.0,
+          "maj_n3_second_plus_under6_eur": 150.0,
+          "maj_n3_shared_second_plus_under6_eur": 75.0,
+          "maj_cumulative": false,
+          "note": "Artigo 78.º-A as in force for income year 2022 (Redação da Lei n.º 12/2022, in force until December 2022). n.º 3 had TWO tiers for the second dependant and following: a) 300 (150 in shared residence) up to 3 years of age; b) 150 (75) over 3 and up to 6 years. n.os 1 and 2 as in the current text. Added 2026-12-29: this year had no block, so the engine applied the later 300/150 to the 3-6 tier and overstated the deduction by 150 (75).",
+          "source": "Artigo 78.º-A CIRS, AT portal, redação anterior em vigor até dezembro de 2022.",
+          "source_url": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/ra/pages/irs78ara_202212.aspx",
+          "accessed": "2026-12-29"
+        },
         "rent_habitacao": {
           "rate": 0.15,
           "cap_eur": 502.0,
@@ -386,6 +403,21 @@
           "note": "Base cap only.",
           "source": "CIRS art. 78-D (stable)."
         },
+        "dependentes_ascendentes": {
+          "dependent_fixed_eur": 600.0,
+          "dependent_shared_residence_eur": 300.0,
+          "ascendant_fixed_eur": 525.0,
+          "ascendant_single_uplift_eur": 110.0,
+          "maj_n2_dependent_under3_eur": 126.0,
+          "maj_n2_shared_under3_eur": 63.0,
+          "maj_n3_second_plus_under6_eur": 300.0,
+          "maj_n3_shared_second_plus_under6_eur": 150.0,
+          "maj_cumulative": false,
+          "note": "Artigo 78.º-A as in force for income year 2023: n.º 3 in the Redação da Lei n.º 24-D/2022, de 30 de dezembro (300, or 150 in shared residence, for the second dependant and following up to 6 years of age), the last amendment of the article. Same amounts as constants.json. Added 2026-12-29 so the year reads its own data instead of a flagged fallback.",
+          "source": "Artigo 78.º-A CIRS, AT portal consolidated text (also assets/law/irs78a.md).",
+          "source_url": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78a.aspx",
+          "accessed": "2026-12-29"
+        },
         "rent_habitacao": {
           "rate": 0.15,
           "cap_eur": 502.0,
@@ -601,6 +633,21 @@
           "inside_global_cap": true,
           "note": "Base cap only.",
           "source": "CIRS art. 78-D (stable)."
+        },
+        "dependentes_ascendentes": {
+          "dependent_fixed_eur": 600.0,
+          "dependent_shared_residence_eur": 300.0,
+          "ascendant_fixed_eur": 525.0,
+          "ascendant_single_uplift_eur": 110.0,
+          "maj_n2_dependent_under3_eur": 126.0,
+          "maj_n2_shared_under3_eur": 63.0,
+          "maj_n3_second_plus_under6_eur": 300.0,
+          "maj_n3_shared_second_plus_under6_eur": 150.0,
+          "maj_cumulative": false,
+          "note": "Artigo 78.º-A as in force for income year 2024: n.º 3 in the Redação da Lei n.º 24-D/2022, de 30 de dezembro (300, or 150 in shared residence, for the second dependant and following up to 6 years of age), the last amendment of the article. Same amounts as constants.json. Added 2026-12-29 so the year reads its own data instead of a flagged fallback.",
+          "source": "Artigo 78.º-A CIRS, AT portal consolidated text (also assets/law/irs78a.md).",
+          "source_url": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78a.aspx",
+          "accessed": "2026-12-29"
         },
         "rent_habitacao": {
           "rate": 0.15,

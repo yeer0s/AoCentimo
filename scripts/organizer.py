@@ -3,7 +3,8 @@
 Portugal IRS Dossier Organizer -- golden-corpus validation harness.
 
 Plain Python 3.10+ standard library only. No network access, no environment
-reads, no eval/exec/subprocess, no writes outside this skill's own folder.
+reads, no eval/exec/subprocess, no writes outside this skill's own folder
+(--selftest uses a temporary folder and deletes it).
 
 Modes:
   python validate.py --selftest
@@ -35,8 +36,12 @@ same shape as that case's "expected" block in cases.json:
 """
 
 import argparse
+import contextlib
+import io
 import json
+import os
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -405,7 +410,10 @@ def derive_efatura_issues(efatura_items):
 
 def derive_filing_regime(filing_status, election):
     if filing_status in ("married", "uniao_facto"):
-        return election if election else "conjunta"
+        # No election made: separate taxation is the default and joint the option
+        # (CIRS art. 13 n. 2 and art. 59, AT portal .../cirs_rep/Pages/irs13.aspx and
+        # irs59.aspx, read 2026-12-29). An explicit election is kept as given.
+        return election if election else "separada"
     return None
 
 
@@ -739,6 +747,138 @@ def validate_field_codes():
     return (not problems), lines
 
 
+def validate_dossier_tools():
+    """Return (ok, lines): dossier.py --check / --hash and scan.py, exercised in a
+    temporary folder. Importing them must not run them."""
+    import dossier
+    import scan
+    problems = []
+
+    def expect(ok, label):
+        if not ok:
+            problems.append(label)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        def put(name, text):
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
+
+        def quiet(fn, *args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = fn(*args)
+            return rc, out.getvalue()
+
+        for name in dossier.CORE:
+            put(name, "## Outliers\n## Questions\n## Suggestions\n")
+        tests, sweep = "SELFTEST: 14/14 cases passed", "SWEEP PASS: 64/64 checks green"
+        for want, first, second in (
+            (1, "SELFTEST: 0 passed, 14 FAILED", sweep),
+            (1, "SELFTEST: 13/14 cases passed", sweep),
+            (1, "SELFTEST: 10 failed, 4 passed", sweep),
+            (1, "- Selftest: pass", sweep),
+            (1, tests, "0/28 checks green"),
+            (1, tests, "SWEEP FAIL: 63/64 checks green"),
+            (0, "- Selftest: SUMMARY: golden 26 passed/0 failed | unknown-guard PASS", sweep),
+            (0, "SELFTEST PASS: schema ok, 14/14 planted cases pass", sweep),
+            (0, tests, sweep),
+            (1, "SELFTEST: 0 passed", sweep),
+            (1, "SELFTEST: 0/0 cases passed", sweep),
+            (1, "Summary: 5 passed documents", sweep),
+            (1, "- Selftest: 5 passed documents", sweep),
+            (1, "- Selftest: FAILED\n" + tests, sweep),
+            (1, tests, "SWEEP FAIL\n" + sweep),
+            (0, tests + "\nNote: selftest failed on a previous machine",
+             sweep + "\nNote: the sweep failed on a previous machine"),
+            (0, "- Selftest: " + tests, "- Sweep: " + sweep),
+        ):
+            put("09-validation-record.md", first + "\n" + second + "\n")
+            expect(quiet(dossier.cmd_check, tmp, False)[0] == want,
+                   "evidence %r + %r: expected exit %d" % (first, second, want))
+
+        man = "10-hash-manifest.sha256"
+        quiet(dossier.cmd_hash, tmp)
+        with open(os.path.join(tmp, man), encoding="utf-8") as fh:
+            seal = fh.read()
+        for label, text, want, said in (
+            ("sealed", seal, 0, "(manifest verified)"),
+            ("empty", "", 1, "00-README.md is not listed"),
+            ("malformed line", "garbage\n" + seal, 1, "line 1 is malformed"),
+            ("core file unlisted", seal.split("\n", 1)[1], 1, "00-README.md is not listed"),
+            ("name with ..", seal + "0" * 64 + "  ../x\n", 1, "outside the folder"),
+            ("absolute name", seal + "0" * 64 + "  /x\n", 1, "outside the folder"),
+        ):
+            put(man, text)
+            rc, out = quiet(dossier.cmd_check, tmp, False)
+            expect(rc == want and said in out, "manifest, %s: exit %d, %s" % (label, rc, out))
+        put(man, seal)
+        put("extra.txt", "x")
+        expect("extra.txt is not in the manifest" in quiet(dossier.cmd_check, tmp, False)[1],
+               "manifest: an unlisted file is not reported")
+
+        real_getmtime = os.path.getmtime
+        os.path.getmtime = lambda path: 1e20
+        try:
+            rows, errors = scan.scan(tmp)
+        finally:
+            os.path.getmtime = real_getmtime
+        expect(rows and not errors and all(r["modified"] == "unknown" for r in rows),
+               "scan: an out-of-range modification time")
+
+    for name, want in (
+        ("declaracao_irs.pdf", "unclassified"), ("approved.pdf", "unclassified"),
+        ("Lar_Santa_Maria.pdf", "nursing home"), ("PPR2025.pdf", "PPR"),
+        ("Recibo salário.pdf", "payslip"), ("farmácia.jpg", "health"),
+        ("e-fatura_2025.csv", "e-Fatura"),
+        ("ReciboRenda2025.pdf", "rent"), ("irs_2024.pdf", "prior Modelo 3"),
+        # A pension is income (categoria H); only "alimentos" makes it alimony.
+        ("pensão.pdf", "unclassified"), ("Pensão de reforma 2025.pdf", "unclassified"),
+        ("Declaração pensão 2025.pdf", "unclassified"),
+        ("Pensão de alimentos.pdf", "alimony"), ("pensaoalimentos2025.pdf", "alimony"),
+        # Joined names, no separator and no camelCase.
+        ("recibovencimento202501.pdf", "payslip"), ("folhapagamento.pdf", "payslip"),
+        ("reciboverde2025.pdf", "recibos verdes"), ("consultafaturas.csv", "e-Fatura"),
+        ("reciborenda01.pdf", "rent"), ("rendajaneiro.pdf", "rent"),
+        ("contratoarrendamento.pdf", "rent"), ("farmaciacentral.pdf", "health"),
+        ("despesasmedicas.pdf", "health"), ("propinasuniversidade.pdf", "education"),
+        ("materialescolar.pdf", "education"), ("pprfidelidade.pdf", "PPR"),
+        ("extratoppr2025.pdf", "PPR"), ("declaracaojuros2025.pdf", "bank/broker"),
+        ("extratobancario202501.pdf", "bank statement"), ("donativoigreja.pdf", "donation"),
+        ("declaracaoirs2024.pdf", "prior Modelo 3"), ("segurocarro2025.pdf", "insurance"),
+        ("lardeidosos.pdf", "nursing home"), ("mensalidadelar.pdf", "nursing home"),
+        ("larsantamaria.pdf", "nursing home"), ("receitaeletronica.pdf", "health"),
+        ("premioanual.pdf", "insurance"), ("arrendatario.pdf", "rent"),
+        ("folhaferias.pdf", "payslip"), ("folhajaneiro.pdf", "payslip"),
+        ("medicodefamilia.pdf", "health"), ("premiovida.pdf", "insurance"),
+        ("medicamentosjaneiro.pdf", "health"),
+        # Alimony by its other name; "pensao" alone stays ambiguous.
+        ("pensao_alimenticia.pdf", "alimony"), ("pensao.pdf", "unclassified"),
+        # ... and words that only contain a key.
+        ("inseguro.pdf", "unclassified"), ("segurosocial.pdf", "unclassified"),
+        ("perjuros.pdf", "unclassified"), ("hospitalidade.pdf", "unclassified"),
+        ("hospitality.pdf", "unclassified"),
+        ("medicare.pdf", "unclassified"),
+        ("escolar.pdf", "education"), ("solar.pdf", "unclassified"),
+        ("dolar.pdf", "unclassified"), ("recibodolar.pdf", "unclassified"),
+        ("faturasolar.pdf", "unclassified"), ("merenda.pdf", "unclassified"),
+        ("rendabilidade.pdf", "unclassified"), ("refatura.pdf", "unclassified"),
+        ("medicao.pdf", "unclassified"), ("descolagem.pdf", "unclassified"),
+        ("declaracaoirs.pdf", "unclassified"), ("convencimento.pdf", "unclassified"),
+    ):
+        expect(scan.classify(name).startswith(want),
+               "scan: %s filed as %s" % (name, scan.classify(name)))
+
+    for status, election, want in (("married", "conjunta", "conjunta"),
+                                   ("uniao_facto", "conjunta", "conjunta"),
+                                   ("married", None, "separada"), ("single", "conjunta", None)):
+        got = derive_filing_regime(status, election)
+        expect(got == want, "regime: %s, election %r gives %r" % (status, election, got))
+
+    lines = ["FAIL  dossier-tools: " + p for p in problems]
+    return (not problems), lines or [
+        "PASS  dossier-tools  dossier.py check/seal, scan.py and the filing-regime election"]
+
+
 def run_selftest():
     data = load_golden()
     cases = data["cases"]
@@ -783,13 +923,19 @@ def run_selftest():
     for ln in fc_lines:
         print(ln)
 
+    print("-" * 72)
+    dt_ok, dt_lines = validate_dossier_tools()
+    for ln in dt_lines:
+        print(ln)
+
     dossier_ok = (passed == total and total >= 12 and negative_controls >= 1)
     print("-" * 72)
     print(f"OVERALL: dossier-corpus {'PASS' if dossier_ok else 'FAIL'}, "
           f"divergence-corpus {'PASS' if div_ok else 'FAIL'}, "
-          f"field-code-lexicon {'PASS' if fc_ok else 'FAIL'}")
+          f"field-code-lexicon {'PASS' if fc_ok else 'FAIL'}, "
+          f"dossier-tools {'PASS' if dt_ok else 'FAIL'}")
 
-    if dossier_ok and div_ok and fc_ok:
+    if dossier_ok and div_ok and fc_ok and dt_ok:
         return 0
     return 1
 

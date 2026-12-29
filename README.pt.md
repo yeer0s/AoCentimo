@@ -64,8 +64,10 @@ isso para o servidor de outra pessoa.
   tentasse ligar-se ao exterior, o build rebentava.
 - **A lei viaja com o código.** Dezassete artigos do CIRS em `assets/law/`, cada um com um
   SHA-256 que a bateria reverifica. Desligue o cabo de rede; continua a calcular.
-- **Corre num modelo local.** Ollama, llama.cpp, LM Studio, uma máquina isolada. O seu
-  NIF, o seu salário e as suas despesas médicas nunca saem da máquina.
+- **Corre num modelo local.** Ollama, llama.cpp, LM Studio, uma máquina isolada. Os
+  scripts distribuídos nunca enviam o seu NIF, o seu salário ou as suas despesas médicas
+  para fora da máquina. Isto vale para os scripts, não para o agente que os corre: com um
+  modelo na nuvem, o que escreve e o que o agente lê vai para o fornecedor desse modelo.
 - **Estrutural, não prometida.** Uma política de privacidade é a intenção de uma empresa;
   isto é uma arquitetura sem qualquer caminho de import ou de chamada para a rede. Com
   precisão: a auditoria é uma *verificação estática, não uma sandbox* — apanha o
