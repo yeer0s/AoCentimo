@@ -318,7 +318,7 @@
       {
         "item": "Tributação separada — retention attribution",
         "modeled": "each taxpayer's own 'retention' field is used verbatim; if only a case-level 'retention_total' is given it is split PRO-RATA to each spouse's gross income",
-        "direction": "NEUTRAL on the SUMMED household apuramento (the total credited is retention_total either way). The pro-rata split only affects the per-taxpayer breakdown: a spouse whose actual withholding was heavier than their income share is under-credited in the breakdown, the other over-credited. Provide per-taxpayer 'retention' to make the breakdown exact."
+        "direction": "NEUTRAL on the SUMMED household apuramento (the total credited is retention_total either way, with two exceptions in separate filing: when every taxpayer has a 'retention' and retention_total is 0, the taxpayers' own values are credited; when one taxpayer has a 'retention', the other has none and retention_total is 0, the given value is credited and the other taxpayer is credited 0.00). The pro-rata split only affects the per-taxpayer breakdown: a spouse whose actual withholding was heavier than their income share is under-credited in the breakdown, the other over-credited. Provide per-taxpayer 'retention' to make the breakdown exact."
       },
       {
         "item": "Mínimo de existência (Artigo 70.º) — abatimento ao rendimento coletável",

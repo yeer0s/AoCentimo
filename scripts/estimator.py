@@ -759,6 +759,12 @@ class Estimator:
         """Gross income used to pro-rata a case-level retention across spouses."""
         return D(tp.get("cat_a_gross", 0)) + D(tp.get("cat_b_gross", 0))
 
+    @staticmethod
+    def _has_income(tp):
+        """True if any income category this engine reads is non-zero. retencao_nao_indicada
+        exists to catch forgotten withholding; a taxpayer with no income has none to forget."""
+        return any(D(tp.get(k, 0)) != 0 for k in ("cat_a_gross", "cat_b_gross"))
+
     # Deduction-attribution convention for tributação separada (documented in
     # constants.json documented_approximations): a case-level household
     # "deductions" bundle is split 50/50 across the two assessments (CIRS default
@@ -834,9 +840,11 @@ class Estimator:
         else:
             if len(open_idx) < n and household_retention == 0:
                 remainder = Decimal("0")
-                case_flags.append(
-                    "retencao_nao_indicada: no withholding given for taxpayer(s) %s - "
-                    "credited 0.00" % ", ".join(str(i + 1) for i in open_idx))
+                earners = [i for i in open_idx if self._has_income(taxpayers[i])]
+                if earners:
+                    case_flags.append(
+                        "retencao_nao_indicada: no withholding given for taxpayer(s) %s - "
+                        "credited 0.00" % ", ".join(str(i + 1) for i in earners))
             else:
                 remainder = household_retention - given_sum
                 if remainder < 0:
@@ -912,7 +920,7 @@ class Estimator:
             return self._compute_separate(p, year, taxpayers, ded, retention)
 
         # One bundle and one credit cover the whole return. Null or an empty {} says nothing.
-        own_sum, own_missing = Decimal("0"), False
+        own_sum, own_missing = Decimal("0"), []
         for i, tp in enumerate(taxpayers):
             if tp.get("deductions") is not None and tp["deductions"] != {}:
                 raise ValueError(
@@ -920,7 +928,7 @@ class Estimator:
                     "is %r - give it at case level, as 'deductions'" % (i, filing))
             own = tp.get("retention")
             if own is None or own == {}:
-                own_missing = True   # "none given" is not 0: the total may cover this one
+                own_missing.append(str(i + 1))   # "none given" is not 0: the total may cover it
                 continue
             if (isinstance(own, bool) or not isinstance(own, (int, float, Decimal))
                     or not D(own).is_finite() or own < 0):
@@ -938,6 +946,14 @@ class Estimator:
                     "per-taxpayer 'retention' adds up to %s but retention_total is %s: put all "
                     "the tax withheld in retention_total, then remove the per-taxpayer values"
                     % (cents(own_sum), cents(retention)))
+        case_flags = []
+        if (filing == "joint" and case.get("retention_total") is None
+                and 0 < len(own_missing) < len(taxpayers)):
+            earners = [n for n in own_missing if self._has_income(taxpayers[int(n) - 1])]
+            if earners:
+                case_flags.append(
+                    "retencao_nao_indicada: no withholding given for taxpayer(s) %s - "
+                    "credited 0.00" % ", ".join(earners))
 
         divisor = Decimal("2") if filing == "joint" else Decimal("1")
         unit =self._assess(p, taxpayers, divisor, ded, retention)
@@ -952,7 +968,7 @@ class Estimator:
             "coleta_liquida": unit["coleta_liquida"],
             "apuramento": unit["apuramento"],
             "outcome": unit["outcome"],
-            "flags": unit["flags"],
+            "flags": sorted(unit["flags"] + case_flags),
         }
 
 
@@ -1374,6 +1390,28 @@ def run_pooled_retention_test(est):
             msg = _refusal(est, case, run)
             fails += _expect(msg is not None and all(n in msg for n in needles),
                              "%s refuses per-taxpayer retention: %s" % (name, label), msg)
+    # Joint, no total, one value missing: the figures of the same case with a 0, plus a flag.
+    given, zero = {"retention": 5000.0}, {"retention": 0}
+    text = "retencao_nao_indicada: no withholding given for taxpayer(s) %s - credited 0.00"
+    for label, case, who, same in (
+            ("5000 + absent, no total", _couple("joint", given), "2", _couple("joint", given, zero)),
+            ("absent + 5000, null total", _couple("joint", None, given, retention_total=None), "1",
+             _couple("joint", zero, given)),
+            ("5000 + null, no total", _couple("joint", given, {"retention": None}), "2",
+             _couple("joint", given, zero)),
+            ("0 + absent, no total", _couple("joint", zero), "2", _couple("joint", zero, zero)),
+            ("both given, no total", two(), None, None),
+            ("5000 + 0, no total", _couple("joint", given, zero), None, None),
+            ("neither given, no total", _couple("joint"), None, None),
+            ("5000 + absent, total 8000", pair(given, {}, 8000.0), None, None),
+            ("0 + absent, total 0", pair(zero, {}, 0), None, None),
+            ("single, none given, no total", one(None), None, None),
+            ("single 8000, no total", one(8000.0), None, None)):
+        got = est.compute(case)
+        flags = [f for f in got["flags"] if f.startswith("retencao_nao_indicada")]
+        figures = same is None or (dict(got, flags=None) == dict(est.compute(same), flags=None))
+        fails += _expect(flags == ([text % who] if who else []) and figures,
+                         "%s: %s" % (label, "flagged, taxpayer " + who if who else "no flag"), got)
     return fails
 
 
@@ -1465,6 +1503,34 @@ def run_flags_test(est):
     return fails
 
 
+def run_no_income_flag_test(est):
+    """retencao_nao_indicada catches forgotten withholding: a taxpayer with no income has
+    none to forget and is not flagged; one with cat A or cat B income still is. Either way
+    the figures are those of the same case with that withholding given as 0."""
+    fails = 0
+    text = "retencao_nao_indicada: no withholding given for taxpayer(s) %s - credited 0.00"
+    earner = {"cat_a_gross": 40000.0, "retention": 8000.0}
+    no_income = {"cat_a_gross": 0}
+    for status in ("joint", "separate"):
+        for label, second, who in (
+                ("no income", no_income, None),
+                ("cat B income only", {"cat_a_gross": 0, "cat_b_gross": 20000.0}, "2"),
+                ("cat A income", {"cat_a_gross": 20000.0}, "2")):
+            got = est.compute(_couple(status, earner, second))
+            same = est.compute(_couple(status, earner, dict(second, retention=0)))
+            flags = [f for f in got["flags"] if f.startswith("retencao_nao_indicada")]
+            figures = dict(got, flags=None) == dict(same, flags=None)
+            fails += _expect(flags == ([text % who] if who else []) and figures,
+                             "%s, 40000/8000 + spouse with %s, none given, no total: %s"
+                             % (status, label, "flagged, taxpayer " + who if who else "no flag"),
+                             got)
+    got = est.compute(_couple("joint", earner, no_income))
+    fails += _expect(str(got["apuramento"]) == "2230.01" and got["outcome"] == "REEMBOLSO",
+                     "joint, 40000/8000 + spouse with no income, no total: refund 2230.01",
+                     got["apuramento"])
+    return fails
+
+
 def run_score_output_test(est):
     """Score mode: flags printed; a refused case or an unreadable claim is one ERROR
     line, not a traceback, and the run goes on and exits 1."""
@@ -1519,8 +1585,8 @@ def run_selftest():
     print("-" * 66)
     behaviour = sum(test(est) for test in (
         run_dependant_order_convention_test, run_unknown_age_test, run_refusals_test,
-        run_pooled_retention_test, run_amounts_test, run_flags_test, run_score_output_test,
-        run_asset_text_test))
+        run_pooled_retention_test, run_amounts_test, run_flags_test, run_no_income_flag_test,
+        run_score_output_test, run_asset_text_test))
     print("=" * 66)
     total_fail = gf + rf + guard + rent_flag + behaviour
     print("SUMMARY: golden %d passed/%d failed | retro %d passed/%d failed | "
