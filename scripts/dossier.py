@@ -165,6 +165,66 @@ def cmd_init(folder, year):
     print("Next: fill every <<FILL: ...>> stub, then run --check before handoff.")
     return 0
 
+# The summary lines the gates print (estimator / deductions / organizer, and sweep): a named
+# result with a count, or a line that OPENS with the verdict. "Note: selftest failed on a
+# previous machine" and "Summary: 5 passed documents" are prose, not gate lines.
+_VERDICT = (r"\b{0}(?:\s+(?:pass|fail)\w*)?\W{{0,2}}:.*\d"
+            r"|^\W*{0}\W{{0,2}}:\W*fail|^\W*{0}\W{{1,3}}(?:pass|fail)\w*\b(?!\s+[a-z])")
+GATE_LINES = {
+    "selftest": _VERDICT.format("selftest") + r"|\bsummary:\s*golden\b|\d\s+(?:planted\s+)?cases\s+pass",
+    "sweep": _VERDICT.format("sweep") + r"|\d\s+checks\s+green",
+}
+
+def gate_evidence_ok(text, gate):
+    """True when a summary line of `gate` counts something passed and no such line reports
+    a failure, zero passed or an incomplete count (13/14). A bare "pass" is not evidence."""
+    seen = False
+    for line in text.splitlines():
+        if not re.search(GATE_LINES[gate], line, re.I):
+            continue
+        ratios = re.findall(r"(\d+)\s*/\s*(\d+)\s+(?:[\w-]+\s+){0,2}(?:pass|passed|green)\b", line, re.I)
+        counts = [int(n) for n in re.findall(r"(\d+)\s+passed\b", line, re.I)]
+        counts += [int(a) for a, _ in ratios]
+        failed = re.search(r"\bfail", re.sub(r"\b0\s+fail\w*", "", line, flags=re.I), re.I)
+        if failed or 0 in counts or any(int(a) != int(b) for a, b in ratios):
+            return False
+        # "5 passed documents" counts documents, not checks
+        seen = seen or bool(ratios or re.search(r"\d\s+passed\b(?!\s+[a-z])", line, re.I))
+    return seen
+
+def read_manifest(folder, man):
+    """(problems, unlisted files) of the sha256 manifest `man` of `folder`. Clean only when
+    every core file is listed and every listed file matches. A name that leaves the folder
+    is refused, never opened."""
+    import hashlib
+    problems, recorded = [], {}
+    with open(man, encoding="utf-8-sig", errors="replace") as fh:
+        lines = fh.read().split("\n")
+    for i, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        m = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
+        name = os.path.normpath(m.group(2)) if m else ""
+        if not m or name in recorded:
+            problems.append("manifest: line " + str(i) + " is malformed or repeats a file")
+        elif os.path.splitdrive(name)[0] or name.split(os.sep)[0] in ("", ".."):
+            problems.append("manifest: " + m.group(2) + " points outside the folder - refused")
+        else:
+            recorded[name] = m.group(1).lower()
+    for fn, h in recorded.items():
+        p = os.path.join(folder, fn)
+        if not os.path.isfile(p):
+            problems.append("manifest: " + fn + " listed but missing"); continue
+        with open(p, "rb") as fh:
+            actual = hashlib.sha256(fh.read()).hexdigest()
+        if actual != h:
+            problems.append("manifest: " + fn + " CHANGED since sealing (re-run --hash after edits)")
+    present = [f for f in sorted(os.listdir(folder))
+               if os.path.isfile(os.path.join(folder, f)) and f != os.path.basename(man)]
+    unlisted = [f for f in present if f not in recorded]
+    problems += ["manifest: core file " + f + " is not listed (re-run --hash)" for f in unlisted if f in CORE]
+    return problems, [f for f in unlisted if f not in CORE]
+
 def cmd_check(folder, full):
     problems = []
     def is_filled(p):
@@ -183,10 +243,10 @@ def cmd_check(folder, full):
                     problems.append(name + ": section missing: " + h)
         if name.startswith("09"):
             # gate evidence must look like the ACTUAL harness summary lines, not a bare "pass"
-            if not re.search(r"(SELFTEST[^\n]*PASS|\d+/\d+ cases passed)", t, re.I):
-                problems.append(name + ": no real selftest summary line pasted (expected e.g. 'SELFTEST: 14/14 cases passed')")
-            if not re.search(r"(SWEEP PASS|\d+/\d+ checks green)", t, re.I):
-                problems.append(name + ": no real sweep summary line pasted (expected e.g. 'SWEEP PASS: 28/28 checks green')")
+            if not gate_evidence_ok(t, "selftest"):
+                problems.append(name + ": no clean selftest summary line, or one that reports a failure (expected e.g. 'SELFTEST: 14/14 cases passed')")
+            if not gate_evidence_ok(t, "sweep"):
+                problems.append(name + ": no clean sweep summary line, or one that reports a failure (expected e.g. 'SWEEP PASS: 28/28 checks green')")
     for name in BUNDLE:
         p = os.path.join(folder, name)
         if os.path.isfile(p):
@@ -200,26 +260,19 @@ def cmd_check(folder, full):
             print("INFO  " + name + " absent - sibling-skill contribution (ok for single-skill install)")
     # integrity manifest verification (if the dossier was sealed with --hash)
     man = os.path.join(folder, "10-hash-manifest.sha256")
+    sealed = ""
     if os.path.isfile(man):
-        import hashlib
-        recorded = {}
-        for line in open(man, encoding="utf-8"):
-            parts = line.strip().split("  ", 1)
-            if len(parts) == 2:
-                recorded[parts[1]] = parts[0]
-        for fn, h in recorded.items():
-            p = os.path.join(folder, fn)
-            if not os.path.isfile(p):
-                problems.append("manifest: " + fn + " listed but missing"); continue
-            actual = hashlib.sha256(open(p, "rb").read()).hexdigest()
-            if actual != h:
-                problems.append("manifest: " + fn + " CHANGED since sealing (re-run --hash after edits)")
+        found, unlisted = read_manifest(folder, man)
+        problems += found
+        for f in unlisted:
+            print("INFO  " + f + " is not in the manifest - not covered by the seal")
+        sealed = " (manifest verified" + (", " + str(len(unlisted)) + " unlisted file(s)" if unlisted else "") + ")"
     for pr in problems:
         print("FAIL  " + pr)
     if problems:
         print("DOSSIER CHECK: FAIL (" + str(len(problems)) + ") - NOT handoff-ready")
         return 1
-    print("DOSSIER CHECK: PASS - handoff-ready" + (" (manifest verified)" if os.path.isfile(man) else ""))
+    print("DOSSIER CHECK: PASS - handoff-ready" + sealed)
     return 0
 
 def cmd_hash(folder):
@@ -254,4 +307,5 @@ def main():
         sys.exit(cmd_check(a.check, a.full))
     ap.print_help(); sys.exit(2)
 
-main()
+if __name__ == "__main__":
+    main()

@@ -698,7 +698,7 @@
     {
       "id": "C10",
       "title": "Married couple, no explicit joint/separate election made",
-      "trap": "conjunta-default-if-no-election behavior",
+      "trap": "separada-default-if-no-election behavior (CIRS art. 13 n. 2: taxed separately unless joint taxation is elected; https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs13.aspx, read 2026-12-29)",
       "input": {
         "filing_status": "married",
         "joint_separate_election": null,
@@ -745,7 +745,7 @@
         "deduction_inventory": [],
         "missing_documents": [],
         "flags": [],
-        "filing_regime": "conjunta"
+        "filing_regime": "separada"
       }
     },
     {

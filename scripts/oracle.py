@@ -49,6 +49,7 @@ Usage
 """
 
 import argparse
+import copy
 import json
 import sys
 from decimal import Decimal, ROUND_HALF_UP, getcontext
@@ -216,7 +217,33 @@ class TaxaMediaOracle:
                 "see golden-cases.json _meta.method / separate_filing_note")
         ded = case.get("deductions") or {}
         tps = case.get("taxpayers", [])
-        joint = case.get("filing_status") == "joint"
+        # One deductions bundle covers the whole return, so one written inside a taxpayer
+        # would be dropped in silence.
+        holders = [str(n) for n, tp in enumerate(tps, 1) if tp.get("deductions") not in (None, {})]
+        if holders:
+            raise ValueError(
+                "oracle.py takes no 'deductions' inside a taxpayer (found in taxpayer %s): a "
+                "single or joint return carries it once, at case level" % ", ".join(holders))
+        # Artigo 78.º n.º 2 credits the tax actually withheld, whoever suffered it: the
+        # taxpayers' own figures are the credit when no total is given, a check when one is.
+        # With fewer figures than taxpayers they are only a part, so they may fall short of it.
+        withheld = case.get("retention_total")
+        slips = [tp["retention"] for tp in tps if tp.get("retention") not in (None, {})]
+        for slip in slips:
+            if type(slip) not in (int, float, Decimal) or not D(slip).is_finite() or slip < 0:
+                raise ValueError("oracle.py: a taxpayer's 'retention' is %r, not an amount of "
+                                 "0 or more" % (slip,))
+        slip_total = sum(map(D, slips), Decimal("0"))
+        if any(slips) and withheld is None:
+            withheld = slip_total
+        elif any(slips):
+            short_by = cents(withheld) - cents(slip_total)
+            if short_by < 0 or (short_by != 0 and len(slips) == len(tps)):
+                raise ValueError(
+                    "oracle.py: taxpayers' 'retention' values total %s, retention_total says %s; "
+                    "put all the tax withheld in retention_total, then remove the per-taxpayer "
+                    "values" % (cents(slip_total), cents(withheld)))
+        joint =case.get("filing_status") == "joint"
         divisor = D(2) if joint else D(1)
         n_sp = max(1, len(tps))
 
@@ -280,31 +307,56 @@ class TaxaMediaOracle:
             subject += cents(min(D(dc["ppr"]["rate"]) * D(ded["ppr_contribution"]), D(band)))
 
         da = dc["dependentes_ascendentes"]
+        # Artigo 78.º n.º 9: a dependant or ascendant on more than one declaration is
+        # halved ONCE. The case may say so per dependant (in_two_declarations), on the
+        # whole bundle (dependentes_meia_parte) or both; both must not quarter it.
+        half = D(dc["reducao_dependente_em_duas_declaracoes"]["factor"])
+        whole_bundle = bool(ded.get("dependentes_meia_parte"))
         detail = ded.get("dependents_detail")
         if detail:
-            deps_eur, n_dep = Decimal("0"), len(detail)
-            for i, dep in enumerate(detail):
-                sh, age = bool(dep.get("shared_residence")), dep.get("age")
-                line = D(da["dependent_shared_residence_eur" if sh else "dependent_fixed_eur"])
-                m2 = D(da["maj_n2_shared_under3_eur" if sh else "maj_n2_dependent_under3_eur"]) \
-                    if (age is not None and age <= 3) else Decimal("0")
+            n_dep = len(detail)
+            # Artigo 78.º-A n.º 3 pays its amount to the second dependant and the
+            # following ones and does not say which dependant is the first. CONVENTION
+            # (not the law): the eldest is the first; of several equally old, the one
+            # that would get most from n.º 3. So: let each dependant who can be the
+            # eldest be the first in turn and keep the lowest total. An age that is not
+            # given may fall in any band, as long as nobody is older than the first. The
+            # result cannot depend on the order of the list.
+            def age_band(age):   # 0: up to 3 years, 1: up to 6, 2: older
+                return (age > 3) + (age > 6)
+
+            priced = []   # (age, amounts by band as the first, amounts by band as a later one)
+            for dep in detail:
+                sh = bool(dep.get("shared_residence"))
+                fixed = D(da["dependent_shared_residence_eur" if sh else "dependent_fixed_eur"])
+                m2 = D(da["maj_n2_shared_under3_eur" if sh else "maj_n2_dependent_under3_eur"])
                 m3 = D(da["maj_n3_shared_second_plus_under6_eur" if sh
-                          else "maj_n3_second_plus_under6_eur"]) \
-                    if (age is not None and i >= 1 and age <= 6) else Decimal("0")
-                line += max(m2, m3)
-                if dep.get("in_two_declarations"):
-                    line *= D(dc["reducao_dependente_em_duas_declaracoes"]["factor"])
-                deps_eur += line
+                          else "maj_n3_second_plus_under6_eur"])
+                scale = half if (whole_bundle or dep.get("in_two_declarations")) else D(1)
+                priced.append((dep.get("age"),
+                               [(fixed + m) * scale for m in (m2, D(0), D(0))],
+                               [(fixed + m) * scale for m in (max(m2, m3), m3, D(0))]))
+            oldest = max((age for age, _, _ in priced if age is not None), default=0)
+            deps_eur = None
+            for i, (age, as_first, _) in enumerate(priced):
+                if age is not None and age != oldest:
+                    continue   # somebody is older
+                for b in ([age_band(age)] if age is not None else range(age_band(oldest), 3)):
+                    amount = as_first[b] + sum(
+                        (min(as_later[:b + 1]) if other is None else as_later[age_band(other)]
+                         for j, (other, _, as_later) in enumerate(priced) if j != i), Decimal("0"))
+                    deps_eur = amount if deps_eur is None else min(deps_eur, amount)
         else:
             n_dep = int(D(ded.get("dependents", 0)))
             deps_eur = D(da["dependent_fixed_eur"]) * D(n_dep)
+            if whole_bundle:
+                deps_eur *= half
         n_asc = int(D(ded.get("ascendants", 0)))
         if n_asc:
-            deps_eur += D(da["ascendant_fixed_eur"]) * D(n_asc)
+            asc_eur = D(da["ascendant_fixed_eur"]) * D(n_asc)
             if n_asc == 1:
-                deps_eur += D(da["ascendant_single_uplift_eur"])
-        if ded.get("dependentes_meia_parte"):
-            deps_eur *= D(dc["reducao_dependente_em_duas_declaracoes"]["factor"])
+                asc_eur += D(da["ascendant_single_uplift_eur"])
+            deps_eur += asc_eur * half if whole_bundle else asc_eur
         deps_eur = cents(deps_eur)
 
         limit = self.global_limit(rc_div, n_dep)
@@ -318,7 +370,7 @@ class TaxaMediaOracle:
 
         total_ded = cents(subject + gen + deps_eur)
         cl = cents(max(Decimal("0"), coleta_bruta - total_ded))
-        ap = cents(D(case.get("retention_total", 0)) - cl)
+        ap = cents(D(withheld) - cl)
         return {"rendimento_coletavel": cents(rc), "coleta_bruta": coleta_bruta,
                 "total_deducoes": total_ded, "coleta_liquida": cl, "apuramento": ap,
                 "global_limit": "uncapped" if limit is None else str(limit)}
@@ -401,7 +453,49 @@ def crosscheck():
                     print("  MISMATCH at RC=%s: engine=%s oracle=%s"
                           % (rc, a["coleta_bruta"], b["coleta_bruta"]))
         print("  %d edge probes, %d mismatched" % (len(edges) * 3, bfail))
-        total += fails + bfail + len(bad)
+
+        # 2b. Dependant shapes no golden case carries.
+        print("dependant shapes (78.º n.º 9 halved once; 78.º-A n.º 3 order-independent)")
+
+        def _dep_case(ages, bundle=False, each=False):
+            deds = {"dependents_detail": [
+                dict({"age": a}, **({"in_two_declarations": True} if each else {}))
+                for a in ages]}
+            if bundle:
+                deds["dependentes_meia_parte"] = True
+            return {"income_year": year, "filing_status": "single", "deductions": deds,
+                    "taxpayers": [{"cat_a_gross": 40000.0}], "retention_total": 8000.0}
+
+        groups = (   # every case in a group must give the same deduction total
+            ("n.º 9 marked on the bundle / per dependant / both",
+             [_dep_case((10, 10), bundle=True), _dep_case((10, 10), each=True),
+              _dep_case((10, 10), bundle=True, each=True)]),
+            ("ages 2 and 5, either order", [_dep_case((2, 5)), _dep_case((5, 2))]),
+            ("ages 4 and 10, either order", [_dep_case((4, 10)), _dep_case((10, 4))]),
+            ("ages 3, 6 and 9, three orders",
+             [_dep_case((3, 6, 9)), _dep_case((9, 3, 6)), _dep_case((6, 9, 3))]),
+            ("age 4 and an age not given, either order",
+             [_dep_case((None, 4)), _dep_case((4, None))]),
+        )
+        dfail = dchecked = 0
+        for label, cases in groups:
+            totals = set()
+            for case in cases:
+                a, b = est.compute(case), oracle.liquidate(case)
+                dchecked += 1
+                totals.add(b["total_deducoes"])
+                if (a["total_deducoes"] != b["total_deducoes"]
+                        or a["coleta_liquida"] != b["coleta_liquida"]):
+                    dfail += 1
+                    print("  MISMATCH %s: engine ded=%s CL=%s, oracle ded=%s CL=%s"
+                          % (label, a["total_deducoes"], a["coleta_liquida"],
+                             b["total_deducoes"], b["coleta_liquida"]))
+            if len(totals) != 1:
+                dfail += 1
+                print("  NOT ONE AMOUNT %s: oracle gives %s"
+                      % (label, sorted(str(t) for t in totals)))
+        print("  %d dependant shapes checked, %d problems" % (dchecked, dfail))
+        total += fails + bfail + len(bad) + dfail
 
     # 3. Every bundled golden case of a year the oracle carries, through both paths.
     print("=" * 66)
@@ -428,10 +522,44 @@ def crosscheck():
           % (gchecked, len(golden["cases"]), gfail, sep, single_path))
     total += gfail + single_path
 
+    # 4. --derive's stamp, on copies: figures refreshed in both blocks, and a case only
+    # the estimator computed must not come out labelled dual-path.
+    sfail = 0
+    for case in golden["cases"]:
+        redone = copy.deepcopy(case)
+        redone["expected"]["coleta_liquida"] = redone["derivation_check"]["coleta_liquida"] = -1
+        _restamp(redone, est.compute(case))
+        separate = case.get("filing_status") == "separate"
+        same = (redone == case if separate else
+                all(redone["derivation_check"][k] == case["expected"][k] == redone["expected"][k]
+                    for k in ("coleta_liquida", "apuramento")))
+        if not same:
+            sfail += 1
+            print("  RESTAMP %s: --derive would write wrong figures or provenance" % case["id"])
+    print("  %d derive stamps checked, %d problems" % (len(golden["cases"]), sfail))
+    total += sfail
+
     print("\n" + "=" * 66)
     print("ORACLE CROSSCHECK: %s (%d disagreements) — income years %s"
           % ("PASS" if total == 0 else "FAIL", total, ", ".join(map(str, sorted(oracles)))))
     return 0 if total == 0 else 1
+
+
+def _restamp(case, got):
+    """Write the figures `got` into a golden case. Separate filing never went through the
+    oracle, so those cases keep the estimator-only provenance they carry."""
+    exp, chk = case["expected"], case.setdefault("derivation_check", {})
+    for block in (exp, chk):
+        block["coleta_liquida"] = float(got["coleta_liquida"])
+        block["apuramento"] = float(got["apuramento"])
+    exp["outcome"] = got["outcome"]
+    for e_tp, g_tp in zip(exp.get("per_taxpayer", []), got.get("per_taxpayer", [])):
+        e_tp["coleta_liquida"] = float(g_tp["coleta_liquida"])
+        e_tp["apuramento"] = float(g_tp["apuramento"])
+    if case.get("filing_status") != "separate":
+        case["derivation"] = chk["method"] = (
+            "dual-path: scripts/estimator.py (marginal-cumulative) and "
+            "scripts/oracle.py (taxa-media split) agree to the cent")
 
 
 def derive():
@@ -458,16 +586,7 @@ def derive():
                       % (case["id"], got["coleta_liquida"], orc["coleta_liquida"]))
                 skipped += 1
                 continue
-        exp = case["expected"]
-        exp["coleta_liquida"] = float(got["coleta_liquida"])
-        exp["apuramento"] = float(got["apuramento"])
-        exp["outcome"] = got["outcome"]
-        if "per_taxpayer" in exp:
-            for e_tp, g_tp in zip(exp["per_taxpayer"], got["per_taxpayer"]):
-                e_tp["coleta_liquida"] = float(g_tp["coleta_liquida"])
-                e_tp["apuramento"] = float(g_tp["apuramento"])
-        case["derivation"] = ("dual-path: scripts/estimator.py (marginal-cumulative) and "
-                              "scripts/oracle.py (taxa-media split) agree to the cent")
+        _restamp(case, got)
         updated += 1
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(golden, fh, ensure_ascii=False, indent=2)

@@ -88,8 +88,8 @@ article itself publishes. For each income year the oracle carries (2025 and 2026
 must agree to the cent across 1 782 income profiles and 30 probes sitting exactly on
 bracket boundaries (±1 cent) — including both global-cap taper endpoints — and on every
 golden case of that year. For 2026 the taxa-média column is the statute's own column B,
-transcribed from Lei n.º 73-A/2025 rather than derived, so the cross-check compares two
-columns the law publishes.
+transcribed from Decreto-Lei n.º 212/2026 rather than derived, so the cross-check compares
+two columns the law publishes.
 
 This exists because of a specific failure. Until 2026-07-24 every expected value in
 the golden corpus was hand-derived by the author of the engine, from that author's
@@ -134,7 +134,7 @@ cannot. Re-read Artigo 68.º n.º 1 directly whenever the 2025 table is touched.
 ## Modes
 
 **Research** — establish the income year and the law version for it. Never reuse a
-figure across income years; the 2026 table (Lei n.º 73-A/2025) is *not* the 2025
+figure across income years; the 2026 table (Decreto-Lei n.º 212/2026) is *not* the 2025
 table, and income year 2026 must be named explicitly (`"income_year": 2026`) until the
 default moves on 1 January 2027.
 **Plan** — find the binding constraint: the category where the household leaks most,
@@ -240,11 +240,55 @@ Never hand-edit an expected value to turn a test green.
   encargos com lares, pensões de alimentos or dedução por exigência de fatura in the
   engine (the deduction matrix documents them; the calculator does not compute them).
 - Retenção na fonte is an input, never simulated.
+- Artigo 78.º-A n.º 3 ("o segundo dependente e seguintes") does not say which
+  dependant is the first. Both engines take the **eldest as the first — a convention
+  of this skill, not the law.** The result does not depend on the order of the list,
+  and when another choice would change the amount the result carries a flag with the
+  amount used and every other one. In separate filing those amounts are **per taxpayer**,
+  not for the couple. If an age is missing, the amount used is the lowest that any ages
+  could give under that convention, and a flag says so.
+- `deductions` inside a taxpayer are read in **separate filing only**; with `single` or
+  `joint` they are refused: give them at case level. `retention` inside a taxpayer is
+  accepted there, and absent or `null` is not the same as 0. Without a `retention_total`
+  the given values are summed. With one, `retention_total` is what is credited, once: when
+  every given value is 0 or none is given, when they add up to it to the cent, or when they
+  add up to less and at least one taxpayer has no value. It is refused when the given values
+  add up to more, or when every taxpayer has a value and their non-zero sum differs from it.
 - The 2022-2024 sets do not carry a mínimo de existência reference; those years flag
   rather than compute it. (They do carry the Artigo 68.º-A solidariedade bands, and the
   engine applies them.)
 
 ## Changelog
+
+- **v1.1.5 (2026-12-29)** — **input the engine does not understand is refused, and several
+  defaults changed.** A case that computed before may now stop with an error or give
+  another amount.
+  - **Now refused**, with a message naming the key: a key the engine does not read; a
+    `null` where a value is expected (`null` still means "not given" for `retention`,
+    `retention_total`, `deductions`, `irs_jovem`, `dependents_detail` and `age`); a
+    `filing_status` other than `single`, `joint`/`conjunta` or `separate`/`separada`, which
+    includes `married`; `single` with two taxpayers; `deductions` inside a taxpayer in
+    `single` or `joint`; per-taxpayer retentions that contradict `retention_total` (in
+    `single` or `joint` they are its sum when it is not given). In score mode a refused case is one ERROR line, the run goes on and
+    it exits 1.
+  - **Changed defaults.** The organizer computes a married couple or união de facto with no
+    election as `separada` (Artigos 13.º n.º 2 and 59.º); an explicit election is kept. One
+    taxpayer filing `separate` gets the halved limits of Artigo 78.º n.º 14 a) and the
+    n.º 9 halving.
+  - **Dependants (Artigo 78.º-A n.º 3).** The eldest is taken as the first, whatever the
+    order of the list. With an age missing, the lowest amount any ages could give is used
+    and flagged. A dependant on two declarations is halved once, however it is marked.
+    Income year 2022 uses its own two n.º 3 amounts.
+  - **More flags**: categoria B 15 % rule, IRS Jovem rate determination, the n.º 8 majoração
+    in 2022-2024, a withholding not given, expenses treated as the taxpayer's own.
+  - **Dossier and scan.** `dossier.py --check` wants a gate line that counts passed checks,
+    and refuses a failed, zero or incomplete one. `scan.py` matches whole words plus a list
+    of common joined names; a document that says only "pensão" is no longer filed as
+    alimony, because a pension is income.
+  - **Deduction matrix, lares (Artigo 84.º n.º 2)**: the income limit is the retribuição
+    mínima mensal garantida; it applies to dependants, ascendants and collaterals up to the
+    3rd degree, not to the taxpayer. The deductions playbook now says the same, and ends the
+    2025 sliding scale of the global limit at 80 000 € (Artigo 78.º n.º 7), not 83 696 €.
 
 - **v1.1.4 (2026-12-21)** — **three Artigo 78.º-F rows of the deduction matrix corrected
   against the statute.** Veterinary medicines are 35 % of the IVA inside the shared 250 €

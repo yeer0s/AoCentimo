@@ -245,7 +245,7 @@
       },
       "income_year": "2025 (filed 2026)",
       "efatura_category": "Lares",
-      "boundary_conditions": "Fees to certified nursing homes, assisted-living residences, day centres and certified home-care for the taxpayer, ascendants, or disabled dependents, where the beneficiary's own monthly income is below the IAS-linked threshold (~920 EUR, re-verify the exact multiple yearly). Uncertified/informal home-care does not qualify.",
+      "boundary_conditions": "Fees to certified nursing homes, assisted-living residences, day centres and certified home-care for the taxpayer (no income limit) and for dependants, ascendants and collaterals up to the 3rd degree whose own income does not exceed the retribuicao minima mensal garantida, the national minimum wage; also homes and residencias autonomas for people with a disability (CIRS art. 84 n.o 2, read 2026-12-29: https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs84.aspx; look up that year's amount). Uncertified/informal home-care does not qualify.",
       "manual_registration_needed": false,
       "citation": "https://www.laresonline.pt/pt/blog/irs-2026-como-deduzir-despesas-com-lares-e-apoio-domiciliario/",
       "as_of": "2026-07-10"
@@ -482,7 +482,7 @@
       "id": "consignacao",
       "category": "Consignacao de IRS (nao e deducao a coleta)",
       "legal_basis": "Regime da consignacao / CIRS",
-      "rate": "0.5% of coleta assigned (zero out-of-pocket cost)",
+      "rate": "1% of the tax assigned, for the CIRS art. 152 n.o 1 case only (zero out-of-pocket cost)",
       "cap": {
         "value": "n/a",
         "unit": "n/a",
@@ -490,7 +490,7 @@
       },
       "income_year": "2025 (filed 2026)",
       "efatura_category": "Consignacao (declaracao Modelo 3)",
-      "boundary_conditions": "Separate mechanism, NOT a deducao a coleta: the taxpayer assigns a share of already-computed tax to an eligible IPSS/religious/cultural/public-utility entity from the AT annual list. Costs nothing beyond a checkbox and does not reduce other deduction caps. Always mention as a zero-cost add-on distinct from donativos.",
+      "boundary_conditions": "Separate mechanism, NOT a deducao a coleta: the taxpayer assigns a share of already-computed tax to an eligible IPSS/religious/cultural/public-utility entity from the AT annual list. Costs nothing beyond a checkbox and does not reduce other deduction caps. Always mention as a zero-cost add-on distinct from donativos. The 1% is CIRS art. 152 n.o 1 (Lei n.o 42/2024; read 2026-12-29: https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs152.aspx) and covers a pessoa coletiva de utilidade publica with cultural, youth or sports activities. NOT checked: the rate of the other consignacao regimes (Lei n.o 16/2001 for religious bodies and IPSS, Lei n.o 35/98 for environmental bodies) and the first income year the 1% applies to; quote no rate for those.",
       "manual_registration_needed": false,
       "citation": "https://info.portaldasfinancas.gov.pt/pt/apoio_contribuinte/IRS/Pages/IRS_entidades_beneficiarias_consignacao.aspx",
       "as_of": "2026-07-10"
@@ -501,13 +501,13 @@
       "legal_basis": "CIRS art. 78 n.o 7",
       "rate": "n/a (ceiling on total deductions)",
       "cap": {
-        "value": "no cap below RC ~8059; sliding scale to ~83696; 1000 EUR floor above",
+        "value": "no cap below RC ~8059; sliding scale to 80000; 1000 EUR floor above",
         "unit": "EUR (interpolated)",
         "scope": "per-household"
       },
       "income_year": "2025 (filed 2026)",
       "efatura_category": "n/a (applied on the coleta)",
-      "boundary_conditions": "No overall cap for rendimento coletavel up to ~8059 EUR; a sliding-scale cap between that floor and ~83696 EUR; a 1000 EUR floor cap above. The exact interpolation multiplier is not something to compute from memory; verify against official AT guidance/simulator before quoting a precise figure. Cap increased 5% per dependent beyond the second.",
+      "boundary_conditions": "No overall cap for rendimento coletavel up to ~8059 EUR; a sliding-scale cap between that floor and 80000 EUR (CIRS art. 78 n.o 7 c): the first threshold of art. 68-A, not the 8th-bracket ceiling of art. 68); a 1000 EUR floor cap above. The exact interpolation multiplier is not something to compute from memory; verify against official AT guidance/simulator before quoting a precise figure. In households with three or more dependents the cap is increased 5% for EACH dependent (CIRS art. 78 n.o 8). Upper threshold and n.o 8 corrected 2026-12-29 against the AT consolidated text, read that day: https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78.aspx and .../Pages/irs68a.aspx; the citation below and as_of still describe the rest of this row.",
       "manual_registration_needed": false,
       "citation": "https://eco.sapo.pt/opiniao/entrega-do-irs-aproxima-se-saiba-o-limite-das-deducoes-a-coleta/",
       "as_of": "2026-07-10"
@@ -524,7 +524,7 @@
       },
       "income_year": "2026 (OE2026, filed 2027)",
       "efatura_category": "n/a (applied on the coleta)",
-      "boundary_conditions": "OE2026 thresholds: no cap below RC 8342; interpolated cap between 8342 and 80000; 1000 EUR flat above. Cap increased 5% per dependent beyond the second. Applies to the filing season AFTER the currently open one; never apply to a 2025-income return.",
+      "boundary_conditions": "OE2026 thresholds: no cap below RC 8342; interpolated cap between 8342 and 80000; 1000 EUR flat above. In households with three or more dependents the cap is increased 5% for EACH dependent (CIRS art. 78 n.o 8; corrected 2026-12-29 against https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs78.aspx, read that day; the citation below and as_of still describe the rest of this row). Applies to the filing season AFTER the currently open one; never apply to a 2025-income return.",
       "manual_registration_needed": false,
       "citation": "https://www.cgd.pt/Site/Saldo-Positivo/leis-e-impostos/Pages/novidades-IRS.aspx",
       "as_of": "2026-07-10"
